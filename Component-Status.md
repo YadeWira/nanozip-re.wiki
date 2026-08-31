@@ -60,3 +60,17 @@ measure "the C++ code path actually ran the native decode vs silently called the
 runtime but still reports `native_strict_percent=100` because the bridge produces byte-exact output. To verify the
 code path is truly native, use `tests/native_only_v2.sh` (`NZ_NO_BRIDGE=1`) — see the README's measured table,
 which is the honest number.
+
+
+## Real-corpus standing (60 files, 2026-08-31, all measured on the same corpus)
+
+| codec | pass | codec | pass |
+|---|---|---|---|
+| `-cn` | 60/60 | `-cd` | 56/60 |
+| `-cO` | 59/60 | `-cF` | 53/60 |
+| `-co` | 57/60 | `-cD` | 52/60 |
+| `-cc` | 56/60 | `-cf` | 52/60 |
+
+Measuring every codec on ONE corpus is what surfaced the `-cD` deficit (then 34/60); comparing numbers
+across differently-generated corpora had been hiding it. Four files (`Moly`, `summer.php`, `M05.AMF`,
+`RESOURCE.001`) fail across most codecs and are the shared hard set.
