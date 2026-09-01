@@ -66,12 +66,14 @@ which is the honest number.
 
 | codec | pass | codec | pass |
 |---|---|---|---|
-| `-cn` | 60/60 | `-cc` | 56/60 |
-| `-cO` | 59/60 | `-cF` | 56/60 |
-| `-co` | 57/60 | `-cf` | 55/60 |
-| `-cd` | 56/60 | `-cD` | 52/60 |
+| `-cn` | 60/60 | `-co` | 57/60 |
+| `-cf` | 60/60 | `-cc` | 56/60 |
+| `-cF` | 60/60 | `-cd` | 56/60 |
+| `-cO` | 59/60 | `-cD` | 52/60 |
 
-(updated 2026-09-01 after the `-cD` stage-index fix `c831c31` and the `-cf`/`-cF` exe-filter fix `f885e1c`)
+(updated 2026-09-01: `-cD` stage-index fix `c831c31`, `-cf`/`-cF` exe-filter fix `f885e1c`, prefilter
+hash-backfill fix `eb66e8c`. Three codecs are now perfect on this corpus and the remaining failures are
+concentrated in `-cD` (8) and the `-co`/`-cO`/`-cc` wrong-bytes class.)
 
 Measuring every codec on ONE corpus is what surfaced the `-cD` deficit (then 34/60); comparing numbers
 across differently-generated corpora had been hiding it. Four files (`Moly`, `summer.php`, `M05.AMF`,
