@@ -66,9 +66,9 @@ which is the honest number.
 
 | codec | pass | codec | pass |
 |---|---|---|---|
-| `-cn` | 60/60 | `-co` | 57/60 |
-| `-cf` | 60/60 | `-cc` | 56/60 |
-| `-cF` | 60/60 | `-cd` | 56/60 |
+| `-cn` | 60/60 | `-cd` | 58/60 |
+| `-cf` | 60/60 | `-co` | 57/60 |
+| `-cF` | 60/60 | `-cc` | 56/60 |
 | `-cO` | 59/60 | `-cD` | 52/60 |
 
 (updated 2026-09-01: `-cD` stage-index fix `c831c31`, `-cf`/`-cF` exe-filter fix `f885e1c`, prefilter
@@ -78,3 +78,73 @@ concentrated in `-cD` (8) and the `-co`/`-cO`/`-cc` wrong-bytes class.)
 Measuring every codec on ONE corpus is what surfaced the `-cD` deficit (then 34/60); comparing numbers
 across differently-generated corpora had been hiding it. Four files (`Moly`, `summer.php`, `M05.AMF`,
 `RESOURCE.001`) fail across most codecs and are the shared hard set.
+
+
+---
+
+# Open work (as of 2026-09-01, after `cd5e3f3`)
+
+Synthetic suite: **78/80**. Real corpus (60 files, all codecs on the same corpus):
+`-cn` 60 · `-cf` 60 · `-cF` 60 · `-cO` 59 · `-cd` 58 · `-co` 57 · `-cc` 56 · `-cD` 52.
+
+**No unported post-filter or chunk kind remains.** Everything below is either one half-finished port or a
+wrong-bytes bug.
+
+## 1. `-cD` order-32 predictor — the biggest single item (8 corpus files)
+
+`-cD` configures its prefilter planes 0 and 1 with **order 32**, which needs `FUN_08095d90`'s `order >= 9`
+branch — a different adaptive predictor from the `order < 9` MMX-shaped one the port implements.
+`LpcBigPredictor` is already in `include/lzpf_arith.h`, ported from the scalar reference `FUN_080bddc0`
+(proven output-identical to the MMX path by forcing `DAT_081835b8 = 0`), but it is **not byte-exact yet**.
+
+Per-file deltas under `-cD`: `Moly` 278 bytes off, `summer.php` 26568, `M05.AMF` 20962,
+`RESOURCE.001` 66635. One file close and three far apart suggests a real remaining bug, not tuning.
+
+**Start here:** diff the in-tree `LpcBigPredictor` against the *validated* `ord32.h` in
+`~/.cache/nzre_tools/cd_pfchunk/` (byte-exact on 9 real chunks per an independent GDB-backed
+implementation) rather than re-deriving. Watch the documented gotchas: the sign convention is **opposite**
+the order-8 path (`r > 0` ⇒ `coeff += sign`), `sign[]` is `+1` for a zero sample (not 0), and the arena
+aliasing at `ring+0x400` must be replicated literally.
+
+## 2. `-cd` residuals — 2 corpus files, small
+
+`summer.php` 46 bytes off and `RESOURCE.001` 75 bytes off (`Moly` and `M05.AMF` are byte-exact).
+Residuals that small usually mean a state-lifetime or LMS detail rather than core arithmetic — the LMS
+reset/shift rules on the `flags & 2` path are wired but were never exercised by an observed archive.
+
+## 3. Wrong-bytes class in `-co`/`-cO`/`-cc` — 6 corpus files
+
+These complete at the declared output size with every block reporting success, and the entry checksum
+rejects them. No missing feature. `M05.AMF` and `RESOURCE.001` fail under both `-co` and `-cc`, which
+points at shared code (a post-filter or the CM engine) rather than one engine.
+`-cf`/`-cF` now pass three of these six, so they can serve as a byte-exact oracle for those.
+
+## 4. Audio on `-co`/`-cc` — the last 2 synthetic failures
+
+The port is **bit-identical to the community reference decoder**, and the reference itself produces the
+wrong bytes for the shapes those two encoders emit (verified by building it standalone and feeding it the
+exact payloads). Needs GDB against `linux32/nz`. The discriminator is which linear predictors the encoder
+enables: `-cO`'s working set is `{0,1,3}` (works), `-co` adds `4`, `-cc` adds `2` and `5`. Two hypotheses
+are already refuted and recorded — do not retry sweeping the third pair's order, and do not "fix" the
+opposite sign convention between `RunSmall` and `UpdateBig` (that breaks the working `-cO` case).
+
+## 5. Latent, unverified
+
+- `0xd` / `0xe` chunk nibbles are reachable but never observed in a 71-file plus 90-file sweep; the
+  `flags & 2` reset path for them is wired but untested.
+- `decr_param == 3` never occurred in 654 blocks across 357 archives; the port parses its header shape and
+  declines.
+- tt bit `0x20` is wired for `-cc` but no `-cc` archive in the corpus sets it, so it is unverified there.
+
+## Method notes worth keeping
+
+- **Measure every codec on ONE corpus before choosing work.** Doing that is what revealed `-cD` sitting 22
+  points below its sibling; comparing numbers across differently-generated corpora had hidden it.
+- **A file failing under many codecs means a shared code path, not inherent difficulty.** The four-file
+  "hard set" turned out to be one defect in `-cf`/`-cF` and a different single defect in `-cd`/`-cD`.
+- **"Right framing, wrong content" does not distinguish a missing core from a misconfigured one.** That
+  inference produced two wrong labels in the notes and cost several sessions.
+- **Closing a coverage gap routinely exposes latent UB in newly-reached code** — re-run ASAN after every
+  gap fix, not only after touching a file you sanitised before. It has happened four times.
+- **Fuzz the decoder on corrupt input.** Byte-exactness testing cannot find memory-safety bugs; single-byte
+  corruption under ASAN found an out-of-bounds heap *write*.
