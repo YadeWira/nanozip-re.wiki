@@ -96,27 +96,47 @@ post-filter remaining.
 
 ## 1. `-cO` on `doc/Fonts Poster-color.dp` — one mis-decoded literal bit
 
-Fully localised, so this is a warm start rather than an investigation:
+The only failure left in the project. Localised twice over, so this is a warm start.
 
-- Block 1 (19219 bytes) is byte-exact. Block 2 is 122944 bytes, decoded as four 0x8000 chunks.
-- Chunks 1-3 (ring 19219..117522, 98304 bytes) are **completely correct**: 91439 literals, zero wrong.
-- The ring then wraps (`EnsureHeadroom`, cursor → 0). Chunk 4 stays correct for 2922 more bytes and 59
-  further matches, then emits **one wrong literal byte at chunk-4 ring position 2923** (file offset
-  122018): `0x80` where `0x40` belongs — a single bit in the literal bit-tree.
-- Everything after is downstream damage. The visible error is `FAIL@distance pos=10568 acc=385363
-  capacity=131072` about 7.6k later: a bogus slot 18, where the slot ladder covers distances
-  `(2^s, 2^(s+1)]` so a 2^17 window admits at most slot 16.
+**Where it goes wrong (output side).** Block 1 (19219 bytes) is byte-exact. Block 2 is 122944 bytes as four
+0x8000 chunks; chunks 1-3 (ring 19219..117522, 98304 bytes) are **completely correct** — 91439 literals,
+zero wrong. After the ring wraps, chunk 4 runs 2922 more bytes and 59 more matches correctly, then emits
+**one wrong literal byte at chunk-4 ring position 2923** (file offset 122018): `0x80` where `0x40` belongs.
+Everything after is downstream damage; the visible error is `FAIL@distance pos=10568 acc=385363
+capacity=131072` about 7.6k later (a bogus slot 18, where a 2^17 window admits at most slot 16).
 
-A latent adaptive-model state divergence that only flipped a decision after ~101k correct bytes, not a
-structural bug at the wrap. The wrap is still the first thing to re-examine: `EnsureHeadroom` memsets
-`[cursor, cap+256)` on the first scroll and then copies the last 256 bytes to `base-256`; if the real code
-copies BEFORE zeroing, the 256-byte backward guard differs.
+**Where it goes wrong (state side), measured 2026-09-01 (`11f94a6`).** The real object is arg0 of
+`FUN_080a5d90`; it is stable across runs, and a 48-byte window at `+0x90` matches our `mem_` dump
+byte-for-byte, which establishes that the two layouts line up. Then:
 
-**Measuring gotcha, read this first:** the traced position is a RING position, and the ring is NOT
-contiguous with file offsets across a wrap, nor across a block carrying a `param2` layer (the ring holds
-pre-post-filter output). Validating match distances against file offsets naively produces false failures —
-it reported a bogus "first invalid match at pos=608" that was in fact perfectly correct once mapped
-properly.
+- at block-2 entry our model memory differs from the binary's in **580 of 17 313 920 bytes** — the
+  divergence is genuinely latent state, not a decode going visibly wrong;
+- **474 of those 580 were never written by our port during block 1** — they come from the cold state;
+- our cold state differs from the binary's in **431 bytes** at block-1 entry.
+
+Tooling for continuing: `NZO2_DUMP_MEM=<prefix>` dumps `mem_` at every `DecodeBlock` entry, and
+`NZO2_WATCH=<hex offset>` logs every write to one cell (pair it with a GDB hardware watchpoint on
+`real_obj + same offset`).
+
+**Refuted, do not repeat:**
+
+- Five variants of `Ring::EnsureHeadroom` — no memset; memset not covering the 256-byte guard; copying the
+  backward guard before zeroing; zeroing on every scroll rather than only the first. All five leave the file
+  failing identically, so **the ring wrap is not the mechanism**.
+- Overwriting the cold state with the binary's own values **breaks block 1**, which had been byte-exact. So
+  roughly 207 of those cells sit at offsets that do not correspond to the real object's layout: the blob is
+  self-consistent with this port's addressing and the values are not interchangeable.
+- "Fixing" the tier2 align table because the binary reads 0 at `kTier2AlignOff` where we seed 0x8000. That
+  is an artefact: `kTier2AlignOff` **is** `kMemSize`, i.e. the table is appended PAST the real object's
+  model area because this port never located the real one. Seeding it to match drops `-cO` from 11/11 to
+  7/11 and its golden vectors from 2/2 to 1/2.
+
+**So the open question is not "which value is wrong" but "which cells does this port place at addresses the
+real object does not use"** — starting with the align table, whose real home inside the object is unknown.
+
+**Measuring gotcha:** the traced position is a RING position, and the ring is NOT contiguous with file
+offsets across a wrap, nor across a block carrying a `param2` layer. Validating match distances against
+file offsets naively produces false failures.
 
 ## 2. Latent, unverified
 
@@ -191,6 +211,13 @@ Per-codec constants, for reference:
 - **A reference implementation reading an uninitialised field is not a specification.** NZ.cpp takes an LZ
   block's output size from `size18`, which is only assigned under `if (param6)` — so at `param6 == 0` it
   is UB. When the reference is silent or undefined, make the sizes add up against a real file instead.
+- **A port-invented address is not evidence about the original.** This port appends the tier2 align table
+  past the real object's model area (`kTier2AlignOff == kMemSize`) because nobody found the real one. The
+  binary therefore reads 0 there, which looks exactly like "our cold value is wrong" and is nothing of the
+  kind. Before treating a memory diff as a finding, check that the address means the same thing on both
+  sides. I shipped nothing, but I did believe it for a while.
+- **Run the suite before believing a measured fix.** The align-table change had a clean measurement behind
+  it and still dropped -cO from 11/11 to 7/11. The measurement was real; the inference from it was not.
 - **The architecture notes can be wrong about code nobody read.** `FUN_0809bdc0` was on record as a
   "Fenwick-tree cumulative frequency" coder, inferred from its encoder counterpart. Reading the 207
   instructions shows a linear cumulative scan in groups of four and an exact sliding window. A description
