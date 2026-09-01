@@ -112,13 +112,51 @@ last 2 synthetic failures".
 synthetic fixtures on both `-co` and `-cc`. Two distinct symptoms, same defect: the audio decoder either
 returns 0 outright (`audio Decode(...) -> 0`) or completes and fails the checksum.
 
-The port is **bit-identical to the community reference decoder**, and the reference itself produces the
-wrong bytes for the shapes those two encoders emit (verified by building it standalone and feeding it the
-exact payloads). So this needs GDB against `linux32/nz` — code reading cannot settle it. The
-discriminator is which linear predictors the encoder enables: `-cO`'s working set is `{0,1,3}` (works),
-`-co` adds `4`, `-cc` adds `2` and `5`. Two hypotheses are already refuted and recorded — do not retry
-sweeping the third pair's order, and do not "fix" the opposite sign convention between `RunSmall` and
-`UpdateBig` (that breaks the working `-cO` case).
+**GDB ground truth (2026-09-01, `926a2a0`) — the notes' framing of this was wrong.** This is not a
+separate algorithm family needing a fresh port. Watchpointing the residual array the real decoder hands to
+its reconstruction call (`FUN_080a50c0`, 3rd argument), then watching one element of it to recover which
+stages write it, gives:
+
+| codec | real stage sequence |
+|---|---|
+| `-cO` | `FUN_0809bbf0` → `FUN_08095d90` → `FUN_08096160` |
+| `-co` | `FUN_0809bbf0` → `FUN_080958d0` → `FUN_08095d90` → `FUN_08096e20` |
+| `-cc` | same shape as `-co` |
+
+The audio path is assembled from the **same primitives as the lzpf prefilter**, three of which are already
+byte-exact in the tree:
+
+- `FUN_0809bbf0` = `nzr::lzpf::DecodeResidualsStereo` — whose own in-tree comment calls it speculative and
+  "never the real path". That is true for lzpf and **false for audio**: this is its real caller.
+- `FUN_08095d90` = `nzr::lzpf::LpcPredictor` / `PrefilterPlane`
+- `FUN_08096e20` = `nzr::lzpf::LmsObject` (the LMS)
+
+Two are **not** ported: `FUN_080958d0` (an extra predictor stage that only `-co`/`-cc` run) and
+`FUN_08096160` (`-cO`'s inter-channel stage, where `-co`/`-cc` use the LMS instead). That one difference in
+the stage list is the whole reason the AudioPred transcription in `nz_audio.cpp` agrees with the binary
+under `-cO` and nowhere else — it is a *different implementation* that happens to coincide for `-cO`'s
+stage combination.
+
+Measured facts worth not re-deriving:
+
+- The residual array handed to the reconstruction is **byte-identical across `-co`, `-cO` and `-cc`**
+  (32000 int32, md5 `7d4ca807c2b0fdcc6f57ac92291a82f9`).
+- This port reproduces it **byte-exactly for `-cO`** (0 diffs) and gets it wrong for `-co` (from element 0)
+  and `-cc` (from element 2). So the reconstruction stage is fine; the defect is entirely in residual
+  production.
+- The real decoder writes `resid[0]` exactly **once** — its predictor stages never touch the first element.
+
+Dump this port's residuals with `NZOPT_DUMP_AUDRESID=<path>` and diff against a fresh capture. The three
+repro archives are in `~/.cache/nzre_aud/` (`a_co.nz`, `a_cO.nz`, `a_cc.nz` + `stereo_lms.wav`); the legacy
+binary decodes all three byte-exactly.
+
+**Refuted, do not retry:** sweeping the third predictor pair's `Initialize` order over 13 values; flipping
+`RunSmall`'s delta sign to match `UpdateBig` (breaks the working `-cO`); reading the small header the
+reconstruction receives (`01 01 02 02 2c 00 00 00 ...`, where `[4..7]` is header_bytes = 44 and `[2]`/`[3]`
+drive `FUN_080a50c0`'s branch) as the six predictor-enable flags — no bit offset in −120..+120 reproduces
+it and forcing the pattern does not match; and re-routing the payload straight into
+`DecodePrefilterStream` (best of 64 offsets × orders × nstages × mono/stereo still left 63725 of 64044
+bytes wrong).
 
 ## 2. `-cc` on `audio/01 Track 01.m4a` — BWT wrong bytes
 
