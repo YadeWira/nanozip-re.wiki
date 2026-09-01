@@ -150,6 +150,41 @@ Dump this port's residuals with `NZOPT_DUMP_AUDRESID=<path>` and diff against a 
 repro archives are in `~/.cache/nzre_aud/` (`a_co.nz`, `a_cO.nz`, `a_cc.nz` + `stereo_lms.wav`); the legacy
 binary decodes all three byte-exactly.
 
+### Progress, 2026-09-01 (`f54131b`) — one of the two differences fixed
+
+The flag byte GDB reads at `FUN_080a5330`'s entry is **`-cO` 0x03, `-cc` 0x0f, `-co` 0x13**, and bit 4
+selects the inter-channel stage: clear → `FUN_08096160` (two 4-bit shifts biased `+0x10`), set →
+`FUN_08096e20` (two 3-bit shifts biased `+7`). `-co` is the only one of the three with bit 4 set, and the
+port had implemented the clear branch only — it always read 4+4 bits, so `-co` consumed two bits too many
+and desynchronised every side-channel field after it. Fixed by wiring `nzr::lzpf::LmsObject` +
+`ApplyLmsInterChannel` (already byte-exact in-tree) as the alternative branch, plus the both-objects reset
+the decompile does when the gating bit is clear. `-co`'s residual error dropped 127427 → 103969 of 128000
+bytes; no file flips yet and nothing regressed.
+
+Also corrected: there is **no missing `FUN_080958d0`**. An earlier note here named it as an unported
+extra predictor stage, from a PC seen writing the residual array. Reading the `call` that led there shows
+`call 0x08095d90` — `0x08095ca5` is a branch *inside* `FUN_08095d90` (its order<9 / order>=9 split),
+below its own entry. The "last `push %ebp` before the PC" heuristic that produced the wrong name is
+unreliable here: several functions in this region open with `sub $N,%esp` instead.
+
+### The remaining difference — the residual front end
+
+`-co`'s residuals are still wrong from **element 0**, which is upstream of every predictor and of the
+inter-channel stage. The decompile's front end is
+
+    FUN_080c0630(ctx, 0xc, 3);  FUN_080a4ea0(...) x2;  FUN_0809bbf0(dst, n, counts, br)
+
+— the generic arith buffer decoder (`DecodeArithBuffer`, already in-tree) run twice for the two
+per-channel count arrays, then the stereo residual decoder. `nz_audio.cpp` instead uses the community
+reference's bespoke `AudioBitcountDecoder` + `DecodeInt32Array`. Those two agree for `-cO` and disagree for
+`-co`/`-cc`; the binary has exactly one implementation, so the port's is the one that has to go. Replacing
+that front end is the next change, and it must keep `-cO` byte-exact.
+
+Note `-cc` has bit 4 **clear**, i.e. the same inter-channel branch as the working `-cO`, so its failure was
+never the inter-channel stage — it is this front end (its residuals diverge at element 2). The flag bytes
+differ in bits 2-3 (`0x0f` vs `0x03`), which `FUN_080a5330` itself never tests, so those bits act inside
+the callees.
+
 **Refuted, do not retry:** sweeping the third predictor pair's `Initialize` order over 13 values; flipping
 `RunSmall`'s delta sign to match `UpdateBig` (breaks the working `-cO`); reading the small header the
 reconstruction receives (`01 01 02 02 2c 00 00 00 ...`, where `[4..7]` is header_bytes = 44 and `[2]`/`[3]`
