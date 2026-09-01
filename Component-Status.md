@@ -105,34 +105,40 @@ zero wrong. After the ring wraps, chunk 4 runs 2922 more bytes and 59 more match
 Everything after is downstream damage; the visible error is `FAIL@distance pos=10568 acc=385363
 capacity=131072` about 7.6k later (a bogus slot 18, where a 2^17 window admits at most slot 16).
 
-**Where it goes wrong (state side), measured 2026-09-01 (`11f94a6`).** The real object is arg0 of
-`FUN_080a5d90`; it is stable across runs, and a 48-byte window at `+0x90` matches our `mem_` dump
-byte-for-byte, which establishes that the two layouts line up. Then:
+**Where it goes wrong (state side), measured 2026-09-01 (`11f94a6`, corrected in `54a0f05`).** The real
+object is arg0 of `FUN_080a5d90`; it is stable across runs, and a 48-byte window at `+0x90` matches our
+`mem_` dump byte-for-byte, which establishes that the two layouts line up.
 
-- at block-2 entry our model memory differs from the binary's in **580 of 17 313 920 bytes** — the
-  divergence is genuinely latent state, not a decode going visibly wrong;
-- **474 of those 580 were never written by our port during block 1** — they come from the cold state;
-- our cold state differs from the binary's in **431 bytes** at block-1 entry.
+At block-2 entry the raw diff is 580 of 17 313 920 bytes — but **almost all of it is not model state**:
 
-Tooling for continuing: `NZO2_DUMP_MEM=<prefix>` dumps `mem_` at every `DecodeBlock` entry, and
-`NZO2_WATCH=<hex offset>` logs every write to one cell (pair it with a GDB hardware watchpoint on
-`real_obj + same offset`).
+- **Pointer fields.** The captured cold blob has heap pointers (`0xf4..`/`0xf5..`) and static ones
+  (`0x08..`) baked in from whatever run it came from; this port never dereferences them. The value pairs
+  that looked like drifted probabilities — 63287 vs 62804 — are the *high halves of two different heap
+  addresses*.
+- **A per-slot statistic.** The record base is `0x103c140 + (slot - 4) * 0xc0` (confirmed at `0x080a8306`,
+  which zeroes it; for slot 5 that is exactly `0x103c200`). Offset 0 of each record is a u32 the real code
+  zeroes before its bit loop and increments once per bit, **read only to increment** (watched at
+  `0x080a8311` / `0x080a8430` / `0x080a8449`). The real values 1,2,3,4,5,6,7,8 across consecutive slots are
+  per-slot bit counts.
 
-**Refuted, do not repeat:**
+Filter those out and the cold states differ in **two u32 counters** (`0x103f3c0`: 17 vs 18, `0x103f3c6`:
+1 vs 2 — neither referenced anywhere in `nz_optimum2_lz.cpp`) plus the 64 cells of the port-invented align
+table.
 
-- Five variants of `Ring::EnsureHeadroom` — no memset; memset not covering the 256-byte guard; copying the
-  backward guard before zeroing; zeroing on every scroll rather than only the first. All five leave the file
-  failing identically, so **the ring wrap is not the mechanism**.
-- Overwriting the cold state with the binary's own values **breaks block 1**, which had been byte-exact. So
-  roughly 207 of those cells sit at offsets that do not correspond to the real object's layout: the blob is
-  self-consistent with this port's addressing and the values are not interchangeable.
-- "Fixing" the tier2 align table because the binary reads 0 at `kTier2AlignOff` where we seed 0x8000. That
-  is an artefact: `kTier2AlignOff` **is** `kMemSize`, i.e. the table is appended PAST the real object's
-  model area because this port never located the real one. Seeding it to match drops `-cO` from 11/11 to
-  7/11 and its golden vectors from 2/2 to 1/2.
+**So the model state at block-2 entry effectively MATCHES, and the earlier "latent inherited state" framing
+was wrong.** The divergence is introduced *inside* block 2. Chunks 1-3 produce byte-exact output, so the
+next step is a model-state comparison at a CHUNK boundary rather than a block boundary.
 
-**So the open question is not "which value is wrong" but "which cells does this port place at addresses the
-real object does not use"** — starting with the align table, whose real home inside the object is unknown.
+**What is missing to do that:** the real engine does NOT copy per chunk the way this port does. A
+watchpoint on the output buffer at a chunk offset fires inside a single large memcpy near the end of the
+block (`eip 0x080dbe16` / `0x080dbe31`), so it checkpoints the end of the block, not the chunk — comparing
+that against our chunk-4 dump gives a meaningless 44867-byte difference. **The real chunk-loop address is
+the one thing still needed.** `NZO2_DUMP_CHUNK=<prefix>` already dumps `mem_` at every 0x8000 chunk start,
+ready for the comparison.
+
+Also note: single-byte hardware watchpoints on the output buffer are unreliable here, because a data
+watchpoint only fires when the value CHANGES and the buffer often already holds the same byte. Watch a
+u32 instead.
 
 **Measuring gotcha:** the traced position is a RING position, and the ring is NOT contiguous with file
 offsets across a wrap, nor across a block carrying a `param2` layer. Validating match distances against
@@ -211,6 +217,13 @@ Per-codec constants, for reference:
 - **A reference implementation reading an uninitialised field is not a specification.** NZ.cpp takes an LZ
   block's output size from `size18`, which is only assigned under `if (param6)` — so at `param6 == 0` it
   is UB. When the reference is silent or undefined, make the sizes add up against a real file instead.
+- **Before reading a memory diff as model drift, classify every differing word.** On the last open failure,
+  "580 differing bytes" turned out to be mostly pointer fields baked into a captured cold blob plus a
+  per-slot statistic counter. Two value pairs that looked exactly like adapted probabilities (63287 vs
+  62804) were the high halves of two heap addresses. Filtering pointer-shaped words first turns a
+  580-byte mystery into two unreferenced counters.
+- **A data watchpoint only fires when the value CHANGES.** A single-byte watch on an output buffer silently
+  never triggers when the buffer already holds that byte. Watch a u32.
 - **A port-invented address is not evidence about the original.** This port appends the tier2 align table
   past the real object's model area (`kTier2AlignOff == kMemSize`) because nobody found the real one. The
   binary therefore reads 0 there, which looks exactly like "our cold value is wrong" and is nothing of the
