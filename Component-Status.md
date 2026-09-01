@@ -69,9 +69,9 @@ which is the honest number.
 | `-cn` | 60/60 | `-cd` | 60/60 |
 | `-cf` | 60/60 | `-cD` | 60/60 |
 | `-cF` | 60/60 | `-cO` | 59/60 |
-| `-co` | 58/60 | `-cc` | 56/60 |
+| `-cc` | 59/60 | `-co` | 58/60 |
 
-**473/480 overall.** All five codecs that are perfect here — `-cn`, `-cf`, `-cF`, `-cd`, `-cD` — cover the
+**476/480 overall.** All five codecs that are perfect here — `-cn`, `-cf`, `-cF`, `-cd`, `-cD` — cover the
 whole `0x2b` family plus store. Every remaining failure is in `-co`/`-cO`/`-cc`.
 
 (2026-09-01: `-cD` stage-index fix `c831c31`, `-cf`/`-cF` exe-filter fix `f885e1c`, prefilter hash-backfill
@@ -85,187 +85,74 @@ across differently-generated corpora had been hiding it. Four files (`Moly`, `su
 
 ---
 
-# Open work (as of 2026-09-01, after `7f07b6d`)
+# Open work (as of 2026-09-01, after `113326b`)
 
-Synthetic suite: **84/88** (`native_only_v2.sh`, 11 fixtures × 8 methods). Real corpus (60 files, all
-codecs on the same corpus): `-cn` 60 · `-cf` 60 · `-cF` 60 · `-cd` 60 · `-cD` 60 · `-cO` 59 · `-co` 58 ·
-`-cc` 56 — **473/480**.
+Synthetic suite: **86/88** (`native_only_v2.sh`, 11 fixtures × 8 methods) — seven of eight codecs at 11/11.
+Real corpus (60 files, all codecs on the same corpus): `-cn` 60 · `-cf` 60 · `-cF` 60 · `-cd` 60 · `-cD` 60 ·
+`-cO` 59 · `-cc` 59 · `-co` 58 — **476/480**.
 
-**No unported post-filter or chunk kind remains, and the whole `0x2b` family plus store is clean on the
-real corpus.** Every remaining failure is in `-co`/`-cO`/`-cc`.
+**Four corpus failures left, and they are three independent defects.**
 
-## The 11 remaining failures are THREE defects, not eleven
+## 1. `-co`'s per-channel bit-count decoder is a different class — the last unported piece
 
-Classified by tracing each one (`NZOPT_TRACE_TDO=1`) rather than by filename — the previous revision of
-this page grouped them wrongly, calling six of them a single "wrong-bytes class" and the audio gap "the
-last 2 synthetic failures".
-
-| defect | corpus failures | synthetic failures |
-|---|---|---|
-| 1. `decr_param == 2` audio | 5 | 4 |
-| 2. `-cc` BWT wrong bytes | 1 | 0 |
-| 3. `-cO` LZ model divergence | 1 | 0 |
-
-## 1. `decr_param == 2` audio blocks — 9 of the 11, by far the biggest item
-
-`-co` M05.AMF, `-co` RESOURCE.001, `-cc` Moly, `-cc` M05.AMF, `-cc` RESOURCE.001, plus both audio-bearing
-synthetic fixtures on both `-co` and `-cc`. Two distinct symptoms, same defect: the audio decoder either
-returns 0 outright (`audio Decode(...) -> 0`) or completes and fails the checksum.
-
-**GDB ground truth (2026-09-01, `926a2a0`) — the notes' framing of this was wrong.** This is not a
-separate algorithm family needing a fresh port. Watchpointing the residual array the real decoder hands to
-its reconstruction call (`FUN_080a50c0`, 3rd argument), then watching one element of it to recover which
-stages write it, gives:
-
-| codec | real stage sequence |
-|---|---|
-| `-cO` | `FUN_0809bbf0` → `FUN_08095d90` → `FUN_08096160` |
-| `-co` | `FUN_0809bbf0` → `FUN_080958d0` → `FUN_08095d90` → `FUN_08096e20` |
-| `-cc` | same shape as `-co` |
-
-The audio path is assembled from the **same primitives as the lzpf prefilter**, three of which are already
-byte-exact in the tree:
-
-- `FUN_0809bbf0` = `nzr::lzpf::DecodeResidualsStereo` — whose own in-tree comment calls it speculative and
-  "never the real path". That is true for lzpf and **false for audio**: this is its real caller.
-- `FUN_08095d90` = `nzr::lzpf::LpcPredictor` / `PrefilterPlane`
-- `FUN_08096e20` = `nzr::lzpf::LmsObject` (the LMS)
-
-Two are **not** ported: `FUN_080958d0` (an extra predictor stage that only `-co`/`-cc` run) and
-`FUN_08096160` (`-cO`'s inter-channel stage, where `-co`/`-cc` use the LMS instead). That one difference in
-the stage list is the whole reason the AudioPred transcription in `nz_audio.cpp` agrees with the binary
-under `-cO` and nowhere else — it is a *different implementation* that happens to coincide for `-cO`'s
-stage combination.
-
-Measured facts worth not re-deriving:
-
-- The residual array handed to the reconstruction is **byte-identical across `-co`, `-cO` and `-cc`**
-  (32000 int32, md5 `7d4ca807c2b0fdcc6f57ac92291a82f9`).
-- This port reproduces it **byte-exactly for `-cO`** (0 diffs) and gets it wrong for `-co` (from element 0)
-  and `-cc` (from element 2). So the reconstruction stage is fine; the defect is entirely in residual
-  production.
-- The real decoder writes `resid[0]` exactly **once** — its predictor stages never touch the first element.
-
-Dump this port's residuals with `NZOPT_DUMP_AUDRESID=<path>` and diff against a fresh capture. The three
-repro archives are in `~/.cache/nzre_aud/` (`a_co.nz`, `a_cO.nz`, `a_cc.nz` + `stereo_lms.wav`); the legacy
-binary decodes all three byte-exactly.
-
-### Progress, 2026-09-01 (`f54131b`) — one of the two differences fixed
-
-The flag byte GDB reads at `FUN_080a5330`'s entry is **`-cO` 0x03, `-cc` 0x0f, `-co` 0x13**, and bit 4
-selects the inter-channel stage: clear → `FUN_08096160` (two 4-bit shifts biased `+0x10`), set →
-`FUN_08096e20` (two 3-bit shifts biased `+7`). `-co` is the only one of the three with bit 4 set, and the
-port had implemented the clear branch only — it always read 4+4 bits, so `-co` consumed two bits too many
-and desynchronised every side-channel field after it. Fixed by wiring `nzr::lzpf::LmsObject` +
-`ApplyLmsInterChannel` (already byte-exact in-tree) as the alternative branch, plus the both-objects reset
-the decompile does when the gating bit is clear. `-co`'s residual error dropped 127427 → 103969 of 128000
-bytes; no file flips yet and nothing regressed.
-
-Also corrected: there is **no missing `FUN_080958d0`**. An earlier note here named it as an unported
-extra predictor stage, from a PC seen writing the residual array. Reading the `call` that led there shows
-`call 0x08095d90` — `0x08095ca5` is a branch *inside* `FUN_08095d90` (its order<9 / order>=9 split),
-below its own entry. The "last `push %ebp` before the PC" heuristic that produced the wrong name is
-unreliable here: several functions in this region open with `sub $N,%esp` instead.
-
-### The two remaining causes (2026-09-01, `a0ec6f5`) — they are DIFFERENT
-
-Three dump hooks (`NZOPT_DUMP_AUDCOUNTS` / `_AUDPOST` / `_AUDPLANE`) cut the port's pipeline at exactly
-the points the GDB captures were taken, which splits the defect cleanly:
-
-| codec | bit-count array | post-residual-decode | verdict |
-|---|---|---|---|
-| `-cO` | byte-exact | byte-exact | passes end to end |
-| `-cc` | **byte-exact** | **byte-exact** | defect is in the **predictor stages** |
-| `-co` | **garbage from element 0** | — | defect is the **bit-count decoder** |
-
-**`-co`: its bit-count decoder is a different class, and it is not ported.** The two per-channel decoders
-are virtual calls through `obj+0x38700` / `obj+0x38704`, and the vtable pointer differs per codec:
+2 corpus files (`M05.AMF`, `RESOURCE.001`) plus both audio-bearing synthetic fixtures. The two per-channel
+bit-count decoders inside a `decr_param == 2` block are virtual calls through `obj+0x38700` / `obj+0x38704`,
+and the vtable differs per codec:
 
     -cO, -cc :  vtable 0x0813c848, decode = FUN_0809c070
     -co      :  vtable 0x0813c860, decode = FUN_0809bdc0
 
-`nz_audio.cpp`'s `AudioBitcountDecoder` is a transcription of `FUN_0809c070` — which is exactly why
-`-cO` and `-cc` reproduce the binary's bit-count array byte-for-byte while `-co`'s comes out
-near-constant (~26 where the real values span 0..45). Per `optimum_lz_core_ARCHITECTURE.md`, vtable
-`0x0813c860` is a **Fenwick-tree / frequency-count coder** whose slot 0 (`FUN_080bd760`) is its
-build-rebalance routine, and `FUN_0809bdc0` has never been read line by line — there is no decompile for
-it. **Porting it is what `-co` needs**, and it is the one genuinely unported piece left in the codebase.
+`nz_audio.cpp`'s `AudioBitcountDecoder` transcribes `FUN_0809c070`, so `-cO` and `-cc` reproduce the
+binary's bit-count array byte-for-byte while `-co`'s comes out near-constant (~26 where the real values span
+0..45). Per `optimum_lz_core_ARCHITECTURE.md`, vtable `0x0813c860` is a **Fenwick-tree / frequency-count
+coder** whose slot 0 (`FUN_080bd760`) is its build-rebalance routine. `FUN_0809bdc0` has never been read
+line by line and **there is no decompile for it**, so this is a port from raw disassembly — the largest
+remaining task in the project. The oracle is ready: `counts_co.bin` in
+`~/.cache/nzre_tools/audio_gdb/` is the real 32000-byte output, and `NZOPT_DUMP_AUDCOUNTS` dumps the port's.
 
-**`-cc`: the defect is in the predictor stages.** The binary's per-plane call order for it is
-5, 2, 3, 0, 1 on channels ch2, ch1, ch2, ch1, ch2 — which the port's loop already reproduces exactly.
-Stage 0 (`linpred[5]`, shift 8) is byte-exact; **stage 1 (`linpred[2]`, shift 13) first diverges at
-element 2**, where the real predictor contributes 0 and the port contributes −1. So the SUM differs, not
-the rounding.
-
-**Refuted, now with per-stage evidence** (the earlier attempt could only test end to end): switching
-`RunSmall` to `UpdateBig`'s magnitude-shift-then-re-sign convention breaks stage 0, which was exact. The
-arithmetic shift is correct.
-
-**Also corrected:** the previous revision's plan — replace the residual front end with
-`DecodeArithBuffer` — was wrong. That is the `(*param_1 & 1) == 0` branch, and all three audio codecs have
-bit 0 **set**, so they take the virtual-call branch. The front end was structurally right all along.
-
-Tooling and captured ground truth: `~/.cache/nzre_tools/audio_gdb/` (counts/post/per-plane arrays for all
-three codecs, plus the scripts that took them).
+Read `-co`'s other per-codec constants off the same captures when doing this: plane orders 64/8/8 and
+stereo param 4 are already wired, so once the bit-count array matches, `-co` should fall out.
 
 ## 2. `-cc` on `audio/01 Track 01.m4a` — BWT wrong bytes
 
-Three `decr_param == 0` blocks, no audio block at all. The sequence completes with `ok=1` at the full
-2920622 bytes and the entry checksum rejects it. This is the only pure wrong-bytes case left, and the
-oracle situation is good: `-cf`, `-cF`, `-cd` and `-cD` all decode this file byte-exactly.
+Three `decr_param == 0` blocks, no audio block at all — unrelated to the audio work. The sequence completes
+with `ok=1` at the full 2920622 bytes and the entry checksum rejects it. `-cf`, `-cF`, `-cd` and `-cD` all
+decode this file byte-exactly, so there are four oracles for the same plaintext.
 
 ## 3. `-cO` on `doc/Fonts Poster-color.dp` — one mis-decoded literal bit
 
-Localised precisely, so this is a warm start rather than a fresh investigation:
+Unchanged and still fully localised: block 2's chunks 1-3 are perfect (91439 literals, zero wrong), then
+after the ring wrap chunk 4 runs 2922 bytes and 59 more matches correctly and emits `0x80` where `0x40`
+belongs at chunk-4 ring position 2923 (file offset 122018). The visible `FAIL@distance acc=385363` is ~7.6k
+of downstream damage later. A latent adaptive-model state divergence, not a structural bug at the wrap.
 
-- Block 1 (19219 bytes) is byte-exact. Block 2 is 122944 bytes, decoded as four 0x8000 chunks.
-- Chunks 1-3 (ring 19219..117522, 98304 bytes) are **completely correct**: 91439 literals, zero wrong.
-- The ring then wraps (`EnsureHeadroom`, `cursor -> 0`). Chunk 4 stays correct for 2922 more bytes and
-  59 further matches, then emits **one wrong literal byte at chunk-4 ring position 2923** (file offset
-  122018): `0x80` where `0x40` belongs — a single bit in the literal bit-tree.
-- Everything after that is downstream damage. The eventual visible error is `FAIL@distance pos=10568
-  acc=385363 capacity=131072`, ~7.6k later: a bogus slot 18 (the slot ladder covers distances
-  `(2^s, 2^(s+1)]`, so with a 2^17 window the maximum legal slot is 16).
-
-So this is a latent adaptive-model state divergence that only flipped a decision after ~101k correct
-bytes, not a structural bug at the wrap. The wrap is still the first thing to re-examine
-(`EnsureHeadroom` memsets `[cursor, cap+256)` on the first scroll and then copies the last 256 bytes to
-`base-256`; if the real code copies BEFORE zeroing, the 256-byte backward guard differs).
-
-**Measuring gotcha, worth reading before touching this:** the traced position is a RING position and the
-ring is NOT contiguous with file offsets across a wrap, nor across a block that has a `param2` layer
-(the ring holds the pre-post-filter output). Validating match distances against file offsets naively
-produces false positives — it reported a bogus "first invalid match at pos=608" that was in fact
-perfectly correct once mapped properly.
+**Measuring gotcha:** the traced position is a RING position, and the ring is NOT contiguous with file
+offsets across a wrap, nor across a block with a `param2` layer. Validating match distances against file
+offsets naively produces false failures.
 
 ## 4. Latent, unverified
 
-- `0xd` / `0xe` chunk nibbles are reachable but never observed in a 71-file plus 90-file sweep; the
-  `flags & 2` reset path for them is wired but untested.
-- `decr_param == 3` never occurred in 654 blocks across 357 archives; the port parses its header shape and
-  declines.
-- tt bit `0x20` is wired for `-cc` but no `-cc` archive in the corpus sets it, so it is unverified there.
-- The `-cD` pure-literal model reset in `7a4d4c5` is scoped to the `size_field == 0` flavour of
-  pure-literal chunk. The `v2 == 0` flavour demonstrably must NOT reset, and a prefilter sub-chunk must
-  not either, but the underlying *mechanism* in the binary was inferred from behaviour rather than read
-  out of the decompile — if a future file disagrees, that scope is the first thing to re-measure.
-- A **stored LZ block** (`decr_param == 1` with `param6 == 0`, fixed in `7f07b6d`) has no synthetic
-  reproduction. Eight attempts to construct one — pure high-entropy at several sizes, entropy+text mixes,
-  a restricted-nibble alphabet, compressible-header + entropy layouts — all made the encoder emit
-  `param6 == 1` for every LZ block and `param6 == 0` only for BWT blocks. The real-corpus sweep is the
-  only guard; `NZOPT_TRACE_TDO` now prints "stored LZ block" when the shape appears.
+- `0xd` / `0xe` chunk nibbles are reachable but never observed in a 71-file plus 90-file sweep.
+- `decr_param == 3` never occurred in 654 blocks across 357 archives.
+- tt bit `0x20` is wired for `-cc` but no corpus archive sets it.
+- The `-cD` stored-chunk model reset (`7a4d4c5`) is scoped by measured behaviour, not by decompile evidence.
+- A stored LZ block (`decr_param == 1`, `param6 == 0`, fixed in `7f07b6d`) has no synthetic reproduction —
+  eight constructed shapes all failed to make the encoder emit one.
 
-## Closed since the last revision (both were misdiagnosed here)
+## Closed: the `decr_param == 2` audio defect (was 9 of 11 failures)
 
-The previous two entries on this list were **`-cD` order-32 predictor** and **`-cd` residuals**. Both are
-closed by `7a4d4c5`, and neither had the cause this page attributed to it:
+`-cc` and `-cO` are now byte-exact; only `-co` remains, for the separate reason in item 1. The cause was
+**not** an algorithm gap: **every configurable constant in `nz_audio.cpp` was hardcoded to `-cO`'s value**,
+which is the entire reason `-cO` alone matched the binary. GDB-read from the real objects:
 
-- The order-32 predictor was **not** the problem. This page said to diff the in-tree `LpcBigPredictor`
-  against the validated `ord32.h` — that diff is **empty**, the two are byte-identical. The lead was
-  plausible only because `-cd` configures order 8 (so `LpcBigPredictor` never runs there) and `-cD` order
-  32; but the failures had nothing to do with the predictor.
-- The `-cd` residuals (46 and 75 bytes) were not an LMS or state-lifetime detail either. They were the
-  same stale ring cursor after a prefilter sub-chunk that `-cD` was hitting.
+| constant | source field | `-co` | `-cO` | `-cc` |
+|---|---|---|---|---|
+| six predictor orders, one per pair | plane obj `+0x1c08` | 64, 8, 8 | 96, 8, 8 | 384, 16, 8 |
+| inter-channel order parameter | `obj+0xa870` `+0x1404`/`+0x2814` | 4 | 8 | 16 |
+| inter-channel stage (context bit 4) | flag byte at `FUN_080a5330` entry | `0x13` → `FUN_08096e20` | `0x03` → `FUN_08096160` | `0x0f` → `FUN_08096160` |
+
+A wrong order is not merely numerically wrong: it puts a plane on the wrong code path. `-cc`'s planes 2 and
+3 are order 16, so they belong in `RunBig`, and they were being run through `RunSmall`.
 
 ## Method notes worth keeping
 
@@ -308,6 +195,17 @@ closed by `7a4d4c5`, and neither had the cause this page attributed to it:
 - **A reference implementation reading an uninitialised field is not a specification.** NZ.cpp takes an LZ
   block's output size from `size18`, which is only assigned under `if (param6)` — so at `param6 == 0` it
   is UB. When the reference is silent or undefined, make the sizes add up against a real file instead.
+- **When a port has hardcoded constants, suspect they are per-codec before suspecting the algorithm.** The
+  audio defect looked like a missing algorithm for months of session-time. It was three constants, all
+  frozen at the one codec's values that happened to work. "Codec X is byte-exact and Y is not, on shared
+  code" is much more often a parameter than a code path.
+- **Instrument at the same points your ground-truth captures were taken.** Dumping the port's arrays at the
+  bit-count / post-residual-decode / per-predictor-call boundaries turned one opaque end-to-end failure into
+  a three-row table that named the guilty stage immediately.
+- **A hand-derivation that contradicts a measurement is wrong, even twice in a row.** Two careful
+  derivations from the decompile said the factor-update polarity and the shift convention had to change;
+  per-stage measurement refuted both, and the raw assembly then confirmed the measurement. Ghidra's choice
+  of which register is which operand is a guess, and `cmp %esi,%eax; jg` can render either way.
 - **When a fix has no synthetic reproduction, say so in the commit.** Eight constructed shapes failed to
   make the encoder emit a stored LZ block; recording that stops the next session from repeating the
   attempts and stops anyone from believing the suite guards it.
