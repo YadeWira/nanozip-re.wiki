@@ -69,9 +69,9 @@ which is the honest number.
 | `-cn` | 60/60 | `-cd` | 60/60 |
 | `-cf` | 60/60 | `-cD` | 60/60 |
 | `-cF` | 60/60 | `-cO` | 59/60 |
-| `-co` | 57/60 | `-cc` | 56/60 |
+| `-co` | 58/60 | `-cc` | 56/60 |
 
-**472/480 overall.** All five codecs that are perfect here — `-cn`, `-cf`, `-cF`, `-cd`, `-cD` — cover the
+**473/480 overall.** All five codecs that are perfect here — `-cn`, `-cf`, `-cF`, `-cd`, `-cD` — cover the
 whole `0x2b` family plus store. Every remaining failure is in `-co`/`-cO`/`-cc`.
 
 (2026-09-01: `-cD` stage-index fix `c831c31`, `-cf`/`-cF` exe-filter fix `f885e1c`, prefilter hash-backfill
@@ -85,39 +85,72 @@ across differently-generated corpora had been hiding it. Four files (`Moly`, `su
 
 ---
 
-# Open work (as of 2026-09-01, after `7a4d4c5`)
+# Open work (as of 2026-09-01, after `7f07b6d`)
 
 Synthetic suite: **84/88** (`native_only_v2.sh`, 11 fixtures × 8 methods). Real corpus (60 files, all
-codecs on the same corpus): `-cn` 60 · `-cf` 60 · `-cF` 60 · `-cd` 60 · `-cD` 60 · `-cO` 59 · `-co` 57 ·
-`-cc` 56 — **472/480**.
+codecs on the same corpus): `-cn` 60 · `-cf` 60 · `-cF` 60 · `-cd` 60 · `-cD` 60 · `-cO` 59 · `-co` 58 ·
+`-cc` 56 — **473/480**.
 
-**No unported post-filter or chunk kind remains, and the whole `0x2b` family is now clean on the real
-corpus.** Everything below is a wrong-bytes bug in `-co`/`-cO`/`-cc`, or unverified latent code.
+**No unported post-filter or chunk kind remains, and the whole `0x2b` family plus store is clean on the
+real corpus.** Every remaining failure is in `-co`/`-cO`/`-cc`.
 
-## 1. Wrong-bytes class in `-co`/`-cO`/`-cc` — 8 corpus combinations, the only open correctness work
+## The 11 remaining failures are THREE defects, not eleven
 
-These complete at the declared output size with every block reporting success, and the entry checksum
-rejects them. No missing feature. `M05.AMF` and `RESOURCE.001` fail under both `-co` and `-cc`, which
-points at shared code (a post-filter or the CM engine) rather than one engine.
+Classified by tracing each one (`NZOPT_TRACE_TDO=1`) rather than by filename — the previous revision of
+this page grouped them wrongly, calling six of them a single "wrong-bytes class" and the audio gap "the
+last 2 synthetic failures".
 
-**The oracle situation is now much better than it was:** `-cf`, `-cF`, `-cd` and `-cD` all decode every
-one of these files byte-exactly, so for any failing file there are four independent byte-exact references
-for the same plaintext. Use that the way the `-cD` work did: identical inputs, differing only in the
-component under test.
+| defect | corpus failures | synthetic failures |
+|---|---|---|
+| 1. `decr_param == 2` audio | 5 | 4 |
+| 2. `-cc` BWT wrong bytes | 1 | 0 |
+| 3. `-cO` LZ model divergence | 1 | 0 |
 
-## 2. Audio on `-co`/`-cc` — the 4 remaining synthetic failures (2 fixtures × 2 codecs)
+## 1. `decr_param == 2` audio blocks — 9 of the 11, by far the biggest item
+
+`-co` M05.AMF, `-co` RESOURCE.001, `-cc` Moly, `-cc` M05.AMF, `-cc` RESOURCE.001, plus both audio-bearing
+synthetic fixtures on both `-co` and `-cc`. Two distinct symptoms, same defect: the audio decoder either
+returns 0 outright (`audio Decode(...) -> 0`) or completes and fails the checksum.
 
 The port is **bit-identical to the community reference decoder**, and the reference itself produces the
 wrong bytes for the shapes those two encoders emit (verified by building it standalone and feeding it the
-exact payloads). Needs GDB against `linux32/nz`. The discriminator is which linear predictors the encoder
-enables: `-cO`'s working set is `{0,1,3}` (works), `-co` adds `4`, `-cc` adds `2` and `5`. Two hypotheses
-are already refuted and recorded — do not retry sweeping the third pair's order, and do not "fix" the
-opposite sign convention between `RunSmall` and `UpdateBig` (that breaks the working `-cO` case).
+exact payloads). So this needs GDB against `linux32/nz` — code reading cannot settle it. The
+discriminator is which linear predictors the encoder enables: `-cO`'s working set is `{0,1,3}` (works),
+`-co` adds `4`, `-cc` adds `2` and `5`. Two hypotheses are already refuted and recorded — do not retry
+sweeping the third pair's order, and do not "fix" the opposite sign convention between `RunSmall` and
+`UpdateBig` (that breaks the working `-cO` case).
 
-Both audio-bearing fixtures (`stereo_lms.wav` and the new `mixed_audio_text_229k.bin`) fail on this one
-gap, so the count is 4 failures but **one** defect.
+## 2. `-cc` on `audio/01 Track 01.m4a` — BWT wrong bytes
 
-## 3. Latent, unverified
+Three `decr_param == 0` blocks, no audio block at all. The sequence completes with `ok=1` at the full
+2920622 bytes and the entry checksum rejects it. This is the only pure wrong-bytes case left, and the
+oracle situation is good: `-cf`, `-cF`, `-cd` and `-cD` all decode this file byte-exactly.
+
+## 3. `-cO` on `doc/Fonts Poster-color.dp` — one mis-decoded literal bit
+
+Localised precisely, so this is a warm start rather than a fresh investigation:
+
+- Block 1 (19219 bytes) is byte-exact. Block 2 is 122944 bytes, decoded as four 0x8000 chunks.
+- Chunks 1-3 (ring 19219..117522, 98304 bytes) are **completely correct**: 91439 literals, zero wrong.
+- The ring then wraps (`EnsureHeadroom`, `cursor -> 0`). Chunk 4 stays correct for 2922 more bytes and
+  59 further matches, then emits **one wrong literal byte at chunk-4 ring position 2923** (file offset
+  122018): `0x80` where `0x40` belongs — a single bit in the literal bit-tree.
+- Everything after that is downstream damage. The eventual visible error is `FAIL@distance pos=10568
+  acc=385363 capacity=131072`, ~7.6k later: a bogus slot 18 (the slot ladder covers distances
+  `(2^s, 2^(s+1)]`, so with a 2^17 window the maximum legal slot is 16).
+
+So this is a latent adaptive-model state divergence that only flipped a decision after ~101k correct
+bytes, not a structural bug at the wrap. The wrap is still the first thing to re-examine
+(`EnsureHeadroom` memsets `[cursor, cap+256)` on the first scroll and then copies the last 256 bytes to
+`base-256`; if the real code copies BEFORE zeroing, the 256-byte backward guard differs).
+
+**Measuring gotcha, worth reading before touching this:** the traced position is a RING position and the
+ring is NOT contiguous with file offsets across a wrap, nor across a block that has a `param2` layer
+(the ring holds the pre-post-filter output). Validating match distances against file offsets naively
+produces false positives — it reported a bogus "first invalid match at pos=608" that was in fact
+perfectly correct once mapped properly.
+
+## 4. Latent, unverified
 
 - `0xd` / `0xe` chunk nibbles are reachable but never observed in a 71-file plus 90-file sweep; the
   `flags & 2` reset path for them is wired but untested.
@@ -128,6 +161,11 @@ gap, so the count is 4 failures but **one** defect.
   pure-literal chunk. The `v2 == 0` flavour demonstrably must NOT reset, and a prefilter sub-chunk must
   not either, but the underlying *mechanism* in the binary was inferred from behaviour rather than read
   out of the decompile — if a future file disagrees, that scope is the first thing to re-measure.
+- A **stored LZ block** (`decr_param == 1` with `param6 == 0`, fixed in `7f07b6d`) has no synthetic
+  reproduction. Eight attempts to construct one — pure high-entropy at several sizes, entropy+text mixes,
+  a restricted-nibble alphabet, compressible-header + entropy layouts — all made the encoder emit
+  `param6 == 1` for every LZ block and `param6 == 0` only for BWT blocks. The real-corpus sweep is the
+  only guard; `NZOPT_TRACE_TDO` now prints "stored LZ block" when the shape appears.
 
 ## Closed since the last revision (both were misdiagnosed here)
 
@@ -175,3 +213,13 @@ closed by `7a4d4c5`, and neither had the cause this page attributed to it:
 - **Any codec that is byte-exact on a file is an oracle for every codec that is not.** With `-cf`/`-cF`/
   `-cd`/`-cD` now clean on all 60 corpus files, every `-co`/`-cO`/`-cc` failure has four independent
   byte-exact references for the same plaintext.
+- **Classify every failure before choosing which to fix.** Reading one trace line per failing file
+  (`decr_param`, and whether the sequence completed) turned "6 files in a wrong-bytes class + 2 synthetic
+  audio failures" into "one audio defect accounting for 9 of 11 failures, plus two singletons". That
+  changes what to work on next, and it cost about ten minutes.
+- **A reference implementation reading an uninitialised field is not a specification.** NZ.cpp takes an LZ
+  block's output size from `size18`, which is only assigned under `if (param6)` — so at `param6 == 0` it
+  is UB. When the reference is silent or undefined, make the sizes add up against a real file instead.
+- **When a fix has no synthetic reproduction, say so in the commit.** Eight constructed shapes failed to
+  make the encoder emit a stored LZ block; recording that stops the next session from repeating the
+  attempts and stops anyone from believing the suite guards it.
