@@ -69,9 +69,9 @@ which is the honest number.
 | `-cn` | 60/60 | `-cd` | 60/60 |
 | `-cf` | 60/60 | `-cD` | 60/60 |
 | `-cF` | 60/60 | `-cc` | 60/60 |
-| `-cO` | 59/60 | `-co` | 58/60 |
+| `-co` | 60/60 | `-cO` | 59/60 |
 
-**477/480 overall.** Seven of the eight codecs are perfect on this corpus. All five codecs that are perfect here — `-cn`, `-cf`, `-cF`, `-cd`, `-cD` — cover the
+**479/480 overall.** Seven of the eight codecs are perfect on this corpus; one file remains. All five codecs that are perfect here — `-cn`, `-cf`, `-cF`, `-cd`, `-cD` — cover the
 whole `0x2b` family plus store. Every remaining failure is in `-co`/`-cO`/`-cc`.
 
 (2026-09-01: `-cD` stage-index fix `c831c31`, `-cf`/`-cF` exe-filter fix `f885e1c`, prefilter hash-backfill
@@ -85,73 +85,70 @@ across differently-generated corpora had been hiding it. Four files (`Moly`, `su
 
 ---
 
-# Open work (as of 2026-09-01, after `aedeae9`)
+# Open work (as of 2026-09-01, after `85d046e`)
 
-Synthetic suite: **86/88** (`native_only_v2.sh`, 11 fixtures × 8 methods) — seven of eight codecs at 11/11.
-Real corpus (60 files, all codecs on the same corpus): `-cn` 60 · `-cf` 60 · `-cF` 60 · `-cd` 60 · `-cD` 60 ·
-`-cc` 60 · `-cO` 59 · `-co` 58 — **477/480**. Seven of the eight codecs are perfect on it.
+Synthetic suite: **88/88 — 100%**. All eight codecs at 11/11, zero bridge, no fixture needs the legacy
+binary for any method. Real corpus (60 files, all codecs on the same corpus): `-cn` 60 · `-cf` 60 · `-cF` 60 ·
+`-cd` 60 · `-cD` 60 · `-co` 60 · `-cc` 60 · `-cO` 59 — **479/480**.
 
-**Three corpus failures left, and they are two independent defects.**
+**One failure is left in the whole project.** There is no unported function, block kind, chunk kind or
+post-filter remaining.
 
-## 1. `-co`'s per-channel bit-count decoder is a different class — the last unported code
+## 1. `-cO` on `doc/Fonts Poster-color.dp` — one mis-decoded literal bit
 
-2 corpus files (`M05.AMF`, `RESOURCE.001`) plus both audio-bearing synthetic fixtures — so 4 of the 5
-remaining failures overall. The two per-channel bit-count decoders inside a `decr_param == 2` block are
-virtual calls through `obj+0x38700` / `obj+0x38704`, and the vtable differs per codec:
+Fully localised, so this is a warm start rather than an investigation:
 
-    -cO, -cc :  vtable 0x0813c848, decode = FUN_0809c070
-    -co      :  vtable 0x0813c860, decode = FUN_0809bdc0
+- Block 1 (19219 bytes) is byte-exact. Block 2 is 122944 bytes, decoded as four 0x8000 chunks.
+- Chunks 1-3 (ring 19219..117522, 98304 bytes) are **completely correct**: 91439 literals, zero wrong.
+- The ring then wraps (`EnsureHeadroom`, cursor → 0). Chunk 4 stays correct for 2922 more bytes and 59
+  further matches, then emits **one wrong literal byte at chunk-4 ring position 2923** (file offset
+  122018): `0x80` where `0x40` belongs — a single bit in the literal bit-tree.
+- Everything after is downstream damage. The visible error is `FAIL@distance pos=10568 acc=385363
+  capacity=131072` about 7.6k later: a bogus slot 18, where the slot ladder covers distances
+  `(2^s, 2^(s+1)]` so a 2^17 window admits at most slot 16.
 
-`nz_audio.cpp`'s `AudioBitcountDecoder` transcribes `FUN_0809c070`, so `-cO` and `-cc` reproduce the
-binary's bit-count array byte-for-byte while `-co`'s comes out near-constant (~26 where the real values span
-0..45). Per `optimum_lz_core_ARCHITECTURE.md`, vtable `0x0813c860` is a **Fenwick-tree / frequency-count
-coder** whose slot 0 (`FUN_080bd760`) is its build-rebalance routine. `FUN_0809bdc0` has never been read
-line by line and **there is no decompile for it**, so this is a port from raw disassembly — the largest
-remaining task in the project, and the only genuinely unported code left.
+A latent adaptive-model state divergence that only flipped a decision after ~101k correct bytes, not a
+structural bug at the wrap. The wrap is still the first thing to re-examine: `EnsureHeadroom` memsets
+`[cursor, cap+256)` on the first scroll and then copies the last 256 bytes to `base-256`; if the real code
+copies BEFORE zeroing, the 256-byte backward guard differs.
 
-The oracle is ready: `counts_co.bin` in `~/.cache/nzre_tools/audio_gdb/` is the real 32000-byte output and
-`NZOPT_DUMP_AUDCOUNTS` dumps the port's. `-co`'s other per-codec constants (plane orders 64/8/8, stereo
-param 4, context flags 0x13) are already wired, so once the bit-count array matches, `-co` should fall out.
+**Measuring gotcha, read this first:** the traced position is a RING position, and the ring is NOT
+contiguous with file offsets across a wrap, nor across a block carrying a `param2` layer (the ring holds
+pre-post-filter output). Validating match distances against file offsets naively produces false failures —
+it reported a bogus "first invalid match at pos=608" that was in fact perfectly correct once mapped
+properly.
 
-## 2. `-cO` on `doc/Fonts Poster-color.dp` — one mis-decoded literal bit
-
-Unchanged and fully localised: block 2's chunks 1-3 are perfect (91439 literals, zero wrong), then after the
-ring wrap chunk 4 runs 2922 bytes and 59 more matches correctly and emits `0x80` where `0x40` belongs at
-chunk-4 ring position 2923 (file offset 122018). The visible `FAIL@distance acc=385363` is ~7.6k of
-downstream damage later. A latent adaptive-model state divergence, not a structural bug at the wrap.
-
-**Measuring gotcha:** the traced position is a RING position, and the ring is NOT contiguous with file
-offsets across a wrap, nor across a block with a `param2` layer. Validating match distances against file
-offsets naively produces false failures.
-
-## 3. Latent, unverified
+## 2. Latent, unverified
 
 - `0xd` / `0xe` chunk nibbles are reachable but never observed in a 71-file plus 90-file sweep.
 - `decr_param == 3` never occurred in 654 blocks across 357 archives.
 - tt bit `0x20` is wired for `-cc` but no corpus archive sets it.
-- The `-cD` stored-chunk model reset (`7a4d4c5`) is scoped by measured behaviour, not by decompile evidence.
-- A stored LZ block (`decr_param == 1`, `param6 == 0`, fixed in `7f07b6d`) has no synthetic reproduction.
-- A **mid-stream checksum record** (`aedeae9`) is handled in the CM path only, and only for single-entry
-  archives. For the same input `-cd`/`-cf`/`-co`/`-cO` all keep the record in the front run, so nothing else
-  needed it; if one ever relocates it, the durable fix belongs in the parser, whose metadata scan is a tag
-  scan over a contiguous run rather than a record walk.
+- The `-cD` stored-chunk model reset (`7a4d4c5`) is scoped by measured behaviour, not decompile evidence.
+- A stored LZ block (`decr_param == 1`, `param6 == 0`, `7f07b6d`) has no synthetic reproduction.
+- A mid-stream checksum record (`aedeae9`) is handled in the CM path only, single-entry archives only.
+- `FUN_0809bdc0`'s initial table (`85d046e`) is a rule *derived from the state its builder leaves*, since
+  `FUN_080bd760` has no decompile either. It reproduces the binary's tables exactly for sel = 0, 1 and 31
+  and every archive tried, but it was not read out of the builder's code.
 
-## Closed today
+## Closed: the `decr_param == 2` audio defect, in full
 
-- **`-cc` reaches 60/60** (`aedeae9`). The decode was already byte-exact; our own verification gate declined
-  it for lack of a checksum it could not find. The per-entry checksum is a **type-5 chunk record and does
-  not have to sit in the front metadata run** — this archive emits an empty type-5 placeholder up front and
-  the real 4-byte one after its first data chunk, 971622 bytes in. Found by computing the checksum the entry
-  should have (a correct decode is its own oracle) and searching the archive for those four bytes.
-- **The `decr_param == 2` audio defect for `-cc` and `-cO`** (`113326b`) — it was per-codec constants
-  hardcoded to `-cO`'s values, not a missing algorithm. Table below.
-- **`-cd`/`-cD` cross-chunk state** (`7a4d4c5`) and the **stored LZ block** (`7f07b6d`).
+It was the largest item on this page for several sessions and it turned out to be three separate things,
+none of them a missing algorithm in the sense first assumed:
 
-| audio constant | source field | `-co` | `-cO` | `-cc` |
+| what | codecs affected | fix |
+|---|---|---|
+| the inter-channel stage is selected by context bit 4 | `-co` | `f54131b` — wire `FUN_08096e20` (already in-tree as `LmsObject`) |
+| every configurable constant was hardcoded to `-cO`'s value | `-cc`, `-co` | `113326b` — per-codec orders and stereo parameter |
+| the per-channel bit-count decoder is a different CLASS | `-co` | `85d046e` — port `FUN_0809bdc0` from raw disassembly |
+
+Per-codec constants, for reference:
+
+| constant | source field | `-co` | `-cO` | `-cc` |
 |---|---|---|---|---|
 | six predictor orders, one per pair | plane obj `+0x1c08` | 64, 8, 8 | 96, 8, 8 | 384, 16, 8 |
 | inter-channel order parameter | `obj+0xa870` `+0x1404`/`+0x2814` | 4 | 8 | 16 |
-| inter-channel stage (context bit 4) | flag byte at `FUN_080a5330` entry | `0x13` → `FUN_08096e20` | `0x03` → `FUN_08096160` | `0x0f` → `FUN_08096160` |
+| context flag byte | at `FUN_080a5330` entry | `0x13` | `0x03` | `0x0f` |
+| bit-count decoder vtable | `obj+0x38700` | `0x0813c860` | `0x0813c848` | `0x0813c848` |
 
 ## Method notes worth keeping
 
@@ -194,6 +191,18 @@ offsets naively produces false failures.
 - **A reference implementation reading an uninitialised field is not a specification.** NZ.cpp takes an LZ
   block's output size from `size18`, which is only assigned under `if (param6)` — so at `param6 == 0` it
   is UB. When the reference is silent or undefined, make the sizes add up against a real file instead.
+- **The architecture notes can be wrong about code nobody read.** `FUN_0809bdc0` was on record as a
+  "Fenwick-tree cumulative frequency" coder, inferred from its encoder counterpart. Reading the 207
+  instructions shows a linear cumulative scan in groups of four and an exact sliding window. A description
+  derived by symmetry from a sibling function is a hypothesis, not a finding — and this one was labelled
+  "presumed" in the notes, which is exactly the right way to have written it.
+- **When a builder has no decompile, derive its output rule from the state it leaves.** `FUN_080bd760`
+  could not be read, so the initial frequency tables came from reading the live object and reducing it: a
+  ramp centred on `2*sel`, the rest of the ring `k % 64`, and `freq[s] = 1 + 8 * ringcount[s]`. The rule
+  proved itself by making the totals land on exactly 0x4000, the coder's own precision.
+- **A hang is a diagnosis.** The first attempt spun forever, which was the model being wrong in a specific
+  way: a zero symbol frequency zeroes the range and the renormalize loop cannot make progress. Guarding it
+  turned a hang into a clean decline and pointed straight at the initial table.
 - **A byte-exact decode can still be declined by your own gate.** `-cc`'s last corpus failure was not a
   decode bug at all: the output matched the original byte for byte and the checksum-verification gate
   rejected it for lack of a checksum it could not locate. Check whether the DECODE is wrong before
