@@ -167,31 +167,46 @@ extra predictor stage, from a PC seen writing the residual array. Reading the `c
 below its own entry. The "last `push %ebp` before the PC" heuristic that produced the wrong name is
 unreliable here: several functions in this region open with `sub $N,%esp` instead.
 
-### The remaining difference — the residual front end
+### The two remaining causes (2026-09-01, `a0ec6f5`) — they are DIFFERENT
 
-`-co`'s residuals are still wrong from **element 0**, which is upstream of every predictor and of the
-inter-channel stage. The decompile's front end is
+Three dump hooks (`NZOPT_DUMP_AUDCOUNTS` / `_AUDPOST` / `_AUDPLANE`) cut the port's pipeline at exactly
+the points the GDB captures were taken, which splits the defect cleanly:
 
-    FUN_080c0630(ctx, 0xc, 3);  FUN_080a4ea0(...) x2;  FUN_0809bbf0(dst, n, counts, br)
+| codec | bit-count array | post-residual-decode | verdict |
+|---|---|---|---|
+| `-cO` | byte-exact | byte-exact | passes end to end |
+| `-cc` | **byte-exact** | **byte-exact** | defect is in the **predictor stages** |
+| `-co` | **garbage from element 0** | — | defect is the **bit-count decoder** |
 
-— the generic arith buffer decoder (`DecodeArithBuffer`, already in-tree) run twice for the two
-per-channel count arrays, then the stereo residual decoder. `nz_audio.cpp` instead uses the community
-reference's bespoke `AudioBitcountDecoder` + `DecodeInt32Array`. Those two agree for `-cO` and disagree for
-`-co`/`-cc`; the binary has exactly one implementation, so the port's is the one that has to go. Replacing
-that front end is the next change, and it must keep `-cO` byte-exact.
+**`-co`: its bit-count decoder is a different class, and it is not ported.** The two per-channel decoders
+are virtual calls through `obj+0x38700` / `obj+0x38704`, and the vtable pointer differs per codec:
 
-Note `-cc` has bit 4 **clear**, i.e. the same inter-channel branch as the working `-cO`, so its failure was
-never the inter-channel stage — it is this front end (its residuals diverge at element 2). The flag bytes
-differ in bits 2-3 (`0x0f` vs `0x03`), which `FUN_080a5330` itself never tests, so those bits act inside
-the callees.
+    -cO, -cc :  vtable 0x0813c848, decode = FUN_0809c070
+    -co      :  vtable 0x0813c860, decode = FUN_0809bdc0
 
-**Refuted, do not retry:** sweeping the third predictor pair's `Initialize` order over 13 values; flipping
-`RunSmall`'s delta sign to match `UpdateBig` (breaks the working `-cO`); reading the small header the
-reconstruction receives (`01 01 02 02 2c 00 00 00 ...`, where `[4..7]` is header_bytes = 44 and `[2]`/`[3]`
-drive `FUN_080a50c0`'s branch) as the six predictor-enable flags — no bit offset in −120..+120 reproduces
-it and forcing the pattern does not match; and re-routing the payload straight into
-`DecodePrefilterStream` (best of 64 offsets × orders × nstages × mono/stereo still left 63725 of 64044
-bytes wrong).
+`nz_audio.cpp`'s `AudioBitcountDecoder` is a transcription of `FUN_0809c070` — which is exactly why
+`-cO` and `-cc` reproduce the binary's bit-count array byte-for-byte while `-co`'s comes out
+near-constant (~26 where the real values span 0..45). Per `optimum_lz_core_ARCHITECTURE.md`, vtable
+`0x0813c860` is a **Fenwick-tree / frequency-count coder** whose slot 0 (`FUN_080bd760`) is its
+build-rebalance routine, and `FUN_0809bdc0` has never been read line by line — there is no decompile for
+it. **Porting it is what `-co` needs**, and it is the one genuinely unported piece left in the codebase.
+
+**`-cc`: the defect is in the predictor stages.** The binary's per-plane call order for it is
+5, 2, 3, 0, 1 on channels ch2, ch1, ch2, ch1, ch2 — which the port's loop already reproduces exactly.
+Stage 0 (`linpred[5]`, shift 8) is byte-exact; **stage 1 (`linpred[2]`, shift 13) first diverges at
+element 2**, where the real predictor contributes 0 and the port contributes −1. So the SUM differs, not
+the rounding.
+
+**Refuted, now with per-stage evidence** (the earlier attempt could only test end to end): switching
+`RunSmall` to `UpdateBig`'s magnitude-shift-then-re-sign convention breaks stage 0, which was exact. The
+arithmetic shift is correct.
+
+**Also corrected:** the previous revision's plan — replace the residual front end with
+`DecodeArithBuffer` — was wrong. That is the `(*param_1 & 1) == 0` branch, and all three audio codecs have
+bit 0 **set**, so they take the virtual-call branch. The front end was structurally right all along.
+
+Tooling and captured ground truth: `~/.cache/nzre_tools/audio_gdb/` (counts/post/per-plane arrays for all
+three codecs, plus the scripts that took them).
 
 ## 2. `-cc` on `audio/01 Track 01.m4a` — BWT wrong bytes
 
