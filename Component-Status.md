@@ -21,16 +21,18 @@ and the 7 failures are **one file, one cause**.
 | `-cF` | 154 | 1 | | `-co` | 154 | 1 |
 | `-cc` | 154 | 1 | | `-cO` | 154 | 1 |
 
-**Cause 1 — an unported IMAGE model for uncompressed BMPs (7 of the 19).** One 24-bit BMP fails
-every codec except `-cn`; a file failing across codecs is always one shared cause, and here it is
-content detection. Destroying the `BM` magic makes every codec pass, stripping the 54-byte header
-makes every codec pass, the file extension is irrelevant, and the archive is 3.4 % smaller with the
-magic intact — so a real filter runs. It also fails at 60 KB, so it is not a size/multi-stream
-issue. The detector `FUN_08089770` is decoded in full: it requires `size > 0x35`, `'BM'`, bits
-offset ≤ `0x47f`, `biSize == 0x28`, `biPlanes == 1`, `biCompression == 0`, `biWidth > 0x7f`,
-`biHeight > 0x7f`, and then accepts **24-bit → type 3** or **8-bit → type 1**, the latter only with
-a 256-entry identity grayscale palette. Under `-cd` the decline is `chunk=0xf` = the CM sub-chunk,
-so the detector routes the data through a CM/image model none of the ports implement.
+**The one cause left — an unported IMAGE model for uncompressed BMPs (7 of 7), now scoped.** One
+24-bit BMP fails every codec except `-cn`; destroy the `BM` magic and every codec passes. GDB on the
+original: the encoder's detector chain (`FUN_08089770` and three sibling detectors) puts the block on
+**`decr_param = 3`** — the value a 357-archive sweep had never seen — and **every codec** then decodes it
+with the same function, `FUN_080a9ca0` (the CM-family dispatcher's `mode == 3` branch for `-cc/-co/-cO`,
+the `0xf` sub-chunk for `-cd`, the CM block for `-cf`), a 64 KB-chunk wrapper around `FUN_080a90c0`
+(765 instructions, header-byte driven). The community reference decodes these blocks as its ordinary CM
+without reset, which is wrong — and is what this port had copied. Payload: a 4-byte prologue
+(`0x04af = width − 1`), the 54-byte BMP header stored raw, then per-plane chunks whose header bytes
+rotate through **three colour planes** (the 2.88 MB image gives 1 + 15 + 15 + 16 calls; 960 000 bytes per
+plane). Most callees are already-ported primitives; the unported core is the hash-bank CM model. One
+port closes all seven combos, and likely the rare `-cd` CM sub-chunks on non-image data too.
 
 **The `-cd`/`-cD` cluster (12 failures earlier the same day) is fully closed — three causes:** the
 prefilter reset skipped on pure-literal LZ chunks; the LZ ring sized `round(total/0x10000)` where the
