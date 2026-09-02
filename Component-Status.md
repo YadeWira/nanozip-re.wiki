@@ -8,16 +8,16 @@ below was reached.
 
 (The bridge produces byte-exact output but the C++ does not decode these paths natively.)
 
-### Measured state, 2026-09-02 (after `c1318b4` + the container-layout fix)
+### Measured state, 2026-09-02 evening (after `34edc77`)
 
 Measured on a **fresh 155-file real-world corpus** (63 MB, 8 categories), because the 61-file corpus
-is saturated at 488/488 and can no longer detect anything: **1221/1240 byte-exact, zero bridge** —
-and the 19 failures are only **TWO causes**.
+is saturated at 488/488 and can no longer detect anything: **1231/1240 byte-exact, zero bridge** —
+and the 9 failures are only **TWO causes**.
 
 | method | pass | fail | | method | pass | fail |
 |---|---|---|---|---|---|---|
-| `-cn` | 155 | 0 | | `-cd` | 149 | 6 |
-| `-cf` | 154 | 1 | | `-cD` | 147 | 8 |
+| `-cn` | 155 | 0 | | `-cd` | 154 | 1 |
+| `-cf` | 154 | 1 | | `-cD` | 152 | 3 |
 | `-cF` | 154 | 1 | | `-co` | 154 | 1 |
 | `-cc` | 154 | 1 | | `-cO` | 154 | 1 |
 
@@ -32,11 +32,21 @@ offset ≤ `0x47f`, `biSize == 0x28`, `biPlanes == 1`, `biCompression == 0`, `bi
 a 256-entry identity grayscale palette. Under `-cd` the decline is `chunk=0xf` = the CM sub-chunk,
 so the detector routes the data through a CM/image model none of the ports implement.
 
-**Cause 2 — a `-cd`/`-cD` prefilter-chunk content bug (12 of the 19).** Five audio/poly files fail
-both, two more only `-cD`; every other codec decodes all of them, so it is the lzhd token path.
-These produce the **full** output and are rejected by the per-entry checksum — wrong bytes, caught,
-never written. The shape is a run of consecutive `chunk=0xc` prefilter sub-chunks followed by
-ordinary `flags=0x1` LZ chunks.
+**Cause 2 — a `-cD` literal-model edge on a short last chunk (2 of the 9).** Two files fail `-cD`
+only, in their LAST chunk, from its first bytes (+1 / +4), regardless of ring size and of prefilter
+state; `-cd` decodes both. Bisected to "a last chunk of 256 bytes fails, 255 passes". GDB: the
+original's `FUN_080982e0(ctx, compact_in, size, final_out)` is a **second pass** that maps a compact
+buffer to the final bytes for every chunk (its two 0x8440-byte buffers swap roles each call); this
+port's interleaved scheme (decode each literal's symbol immediately, copy final bytes on matches) is
+equivalent on every other file. Compact/final buffer pairs for the minimal repro are captured.
+
+The `-cd`/`-cD` cluster that stood here earlier in the day (12 failures) was three causes, two now
+closed (`34edc77`): the prefilter state was not reset after a **pure-literal** LZ chunk (the reset sat
+in the token branch; the original's `FUN_080b1950` fires on every LZ chunk), and the LZ ring was sized
+`round(total / 0x10000)` where the real rule is `bytefloat(p1 + 1) · 0x10000` — the same
+mantissa/exponent byte as the `-cc` window and the lzpf dictionary capacity, fitting every earlier
+sample (1/3/19/46 units) and failing the first file where the two differ (p1 = 33 → 36 units; GDB
+`obj+0x978` = 2359296).
 
 Everything else in this file's older "remaining" notes for `-co`/`-cO` is now closed: see the
 Changelog entry for the two ring-lifetime bugs, which took `-cO` from failing ~7.5 % of real files
