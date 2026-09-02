@@ -166,11 +166,36 @@ that saw the whole job.
 
 ## The one failure left
 
-`-cO` on `doc/Fonts Poster-color.dp`, 1 of 480 corpus cases. `-co` decodes the same file, so it is
-specific to optimum2's own literal model (the 8-context mixer plus LZP secondary predictor). One
-mis-decoded literal at output offset 122018 (after 101226 correct bytes) cascades to
-`FAIL@distance pos=10568 acc=385363 capacity=131072`. **Ruled out:** window size (128K/192K/256K/1M
-all fail identically), `EnsureHeadroom`, and inherited block state. More instances would help.
+`-cO` on `doc/Fonts Poster-color.dp`, 1 of 480 corpus cases.
+
+**It is our bug, not NanoZip's.** Verified 2026-09-02: the original round-trips that archive
+losslessly (`nz a -cO` then `nz x`, `cmp` clean). Nothing had checked this, because the corpus
+sweep compares our decode against the original's and would never notice the original losing data.
+`-co` decodes the same content fine, so it is specific to optimum2's own literal model (the
+8-context mixer plus LZP secondary predictor).
+
+Chunk 4 of block 2 is correct for 2923 bytes and then emits **0x80 where 0x40 belongs** at output
+offset 122018. A literal is coded MSB-first, so **the very first bit of that literal decodes
+wrong** -- one bad probability at one position, not accumulated drift. The visible
+`FAIL@distance pos=10568 acc=385363 capacity=131072` is ~7.6k of downstream damage later.
+
+Repro bisected from 160000 to **132656 bytes** of input (54794-byte archive), saved with the full
+analysis in `~/.cache/nzre_tools/optimum2_dp/`. Localisation takes about a minute now:
+`NZO2_DUMP_PARTIAL` writes a failing chunk's partial output (a failing chunk copies nothing out, so
+it used to be invisible) and `NZOPT_DUMP_FAILBLOCK` the whole failing block; the pre-checksum dump
+also used to sit after the size gate, so a part-way failure dumped nothing at all.
+
+**Refuted, do not redo:** `EnsureHeadroom` (five variants). Inherited block state (the 580-byte
+model diff at block-2 entry is almost all pointer fields from a captured cold blob). "Window size
+is ruled out" -- that rested on an INVALID experiment: a window override changes the ring-position
+trajectory and hence the LZP table contents, so a big-window run diverges somewhere else entirely
+for unrelated reasons. And "it fails once the ring evicts": inputs of 130500/131000/131072/131500/
+132000/132500 bytes all pass against a 131072 ring while 132656 fails, so the trigger is content-
+and length-dependent (a longer input changes the encoder's chunk layout), not the first eviction.
+
+**The blocker** is unchanged: comparing our model state at the divergence against the original's
+needs GDB on `FUN_080a5d90`'s chunk loop. `NZOPT2_TRACE_SETUP` already prints our side per literal
+and nothing in it looks anomalous on its own, which is exactly why the original's values are needed.
 
 ## Still absent on purpose
 
