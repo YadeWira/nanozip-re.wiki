@@ -189,6 +189,33 @@ all fail identically), `EnsureHeadroom`, and inherited block state. More instanc
 - An archive of ONLY zero-byte files extracts to nothing in the original while this decoder creates
   the empty files (an empty member beside a real one matches). Cosmetic, not a defect.
 
+## Robustness against input that is not a valid archive
+
+Fuzzed 2026-09-02 before the `v0.3.0-pre` binaries went out (`7e05735`): 761 cases under
+AddressSanitizer + UBSan -- truncations at eight fractions of every seed, single-bit flips weighted
+toward the header and metadata run, 48-byte corruption runs, plus non-archives renamed `.nz` (an
+ELF, a zip header, random bytes, an empty file, a bare header). Four real problems, all reachable
+from a file someone could hand you:
+
+- **An out-of-bounds WRITE.** `NzTextTransformNumber` took an `out_cap` and ignored it outright.
+  Driven by both a byte stream and an arithmetic side-stream, a corrupt pair emits far more than
+  the caller declared: a 191-byte mutated archive walked off the buffer and segfaulted.
+- **A 214-second denial of service** on that same 191-byte file, before the crash. The invariant
+  that fixes this class: **bound the work against the DECLARED OUTPUT, per ENTRY, not per call.** A
+  valid CM decode needs exactly 8 bit decodes per output byte no matter how the chunks are cut, and
+  a per-call bound still lets a corrupt header multiply the work by inventing chunks. 214s -> 1s.
+- A corrupt Huffman table indexing one past `symbols[256]`.
+- Two signed-overflow sites in the prefilter cumulative sums -- benign on x86 today, but `-O2` has
+  already deleted a loop bound in this project over signed-overflow UB.
+
+761/761 clean afterwards. Worst corrupt case 3.7 s natively; a non-archive is refused in ~10 ms.
+
+**Two traps worth remembering.** A 25-second per-case timeout mislabelled the worst bug as a
+"hang" -- it was a 214-second run ending in SIGSEGV, so always re-run an apparent hang with a long
+timeout before believing the label. And a backtrace's innermost frame can be a leaf with no loops
+at all (`CM_Input_Bit` here); the spinning loop was two frames up, so sample the process several
+times rather than trusting one `bt`.
+
 ## Test coverage
 
 `tests/multifile_v2.sh` is what closed the blind spot: **all twelve** compressor selectors the
