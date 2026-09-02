@@ -16,12 +16,27 @@ and the 7 failures are **one file, one cause**.
 
 | method | pass | fail | | method | pass | fail |
 |---|---|---|---|---|---|---|
-| `-cn` | 155 | 0 | | `-cd` | 154 | 1 |
-| `-cf` | 154 | 1 | | `-cD` | 154 | 1 |
-| `-cF` | 154 | 1 | | `-co` | 154 | 1 |
-| `-cc` | 154 | 1 | | `-cO` | 154 | 1 |
+| `-cn` | 155 | 0 | | `-cd` | 155 | 0 |
+| `-cf` | 155 | 0 | | `-cD` | 155 | 0 |
+| `-cF` | 155 | 0 | | `-co` | 155 | 0 |
+| `-cc` | 155 | 0 | | `-cO` | 155 | 0 |
 
-**The one cause left — an unported IMAGE model for uncompressed BMPs (7 of 7), now scoped.** One
+**The image model (`decr_param = 3`) is PORTED — the corpus is at 1240/1240.** `NzImageModel` (`nz_audio.cpp`)
+is `FUN_080a9ca0`/`FUN_080a90c0`: NOT a CM but the audio decoder's 2-D sibling on an audio-shaped object —
+5 LMS planes (`FUN_080bddc0`, plane 4 shared across channels, 0..3 per channel), the same bit-count +
+residual coder (`FUN_080a4ea0`+`FUN_0809baa0`, or the bit-count classes + `FUN_0809bbf0` when flag bit 0), a
+4-stage 4-tap sign-sign cascade fed by the four rows above (`FUN_080b6820`), an 8-mode pixel predictor over
+left/above/above-left/above-right (`FUN_080b65b0`; the encoder only emits mode 2, `(l+a+1)>>1`) and two history
+rings. The `51/31/11` header rotation read as "colour planes" during scoping is the raw prefix of a pixel split
+across chunks (a chunk's misaligned tail bytes are stored raw at its END, the rest of the pixel raw at the
+start of the next). Per-codec profile from GDB: `-cc/-cO` flags 0x0f, planes 32/48, bit-count class A; `-co`
+0x07 class B; `-cd/-cD` 0x02 planes 16; `-cf/-cF` 0x00 planes 16. Wired into the CM family's mode 3, the `-cd`
+`0xf` sub-chunk and the `-cf` bit-3 prefilter-slot block. Byte-exact first build in all 7 codecs; 37 corpus BMPs,
+8/16/24/32-bit and PGM/PPM/TGA/TIFF synthetics (the other three detectors reach the same model), and mixed
+BMP+WAV+text archives all pass. Two unrelated `-co/-cO` declines surfaced by that sweep (an LZ block after two
+BWT blocks in a 153 KB 16-bit BMP; a 1.4 MB BMP on the BWT path) are the new open items.
+
+**The scoping record (superseded where it says "CM" / "planes"):** One
 24-bit BMP fails every codec except `-cn`; destroy the `BM` magic and every codec passes. GDB on the
 original: the encoder's detector chain (`FUN_08089770` and three sibling detectors) puts the block on
 **`decr_param = 3`** — the value a 357-archive sweep had never seen — and **every codec** then decodes it
@@ -65,7 +80,7 @@ to 1 of 155.
    - ✅ Done: single-container "chain" mode (multiple `stream_tag` segments in one archive, directly concatenated with no separator). A real 60 KB `.doc` file surfaced this — its first segment covered only 10229 of 60416 declared output bytes, and the very next byte was a second, independently valid `stream_tag` varint. An earlier session's negative "chain mode doesn't exist for `-co`" conclusion was based on insufficient fixtures (large synthetic files only, never a small real multi-block document). Fixed by looping over segments with one persistent decoder shared across the whole entry. Real-corpus sweep: `-co` 20→26/56, `-cO` 21→27/56.
 4. Port the remaining rare post-filter (`dece` exe-filter) and the CM stereo-audio variant.
 5. **Partly done — and it turned out to be two unrelated gaps, not one.** NanoZip has *two* distinct audio bitstream families:
-   - **`decr_param==2` blocks (`-cc`/`-co`/`-cO`)** — decoded by the reference's `AudioPred`, now ported as `nz_audio.{h,cpp}`. These blocks also have their own truncated header shape (a `mode2_type` byte, `param6` forced to 1, `size18`, then STOP — no staged-checksum count and none of the `param2`/`param1`/`param16`/tt/`dece` fields), which is why every audio-bearing archive previously died *before its first block trace*: the ordinary parser read `mode2_type` as `param6` and walked into the next record. `decr_param==3` shares that shape (and, per a 357-archive sweep, never actually occurs). ✅ `-cO` is byte-exact on stereo and mono at 8/16/24-bit and on a 6 MB multi-block file exercising `mode2_type=1` plus cross-block predictor state; `native_only_v2` `-cO` 9/10 → **10/10**, TOTAL 75 → **76/80**. ❌ `-co` and `-cc` still decline — their output is *bit-identical to the reference decoder's* on the same payload (verified by building the reference `AudioPred` standalone), so the port is faithful and the reference itself diverges from the real binary on the shapes those two emit. The discriminator is which linear predictors the encoder enables: `-cO`'s working set is `{0,1,3}`, `-co` adds `4`, `-cc` adds `2` and `5`. Sweeping the third pair's order over 13 values does not fix it → needs GDB against `linux32/nz`.
+   - **`decr_param==2` blocks (`-cc`/`-co`/`-cO`)** — decoded by the reference's `AudioPred`, now ported as `nz_audio.{h,cpp}`. These blocks also have their own truncated header shape (a `mode2_type` byte, `param6` forced to 1, `size18`, then STOP — no staged-checksum count and none of the `param2`/`param1`/`param16`/tt/`dece` fields), which is why every audio-bearing archive previously died *before its first block trace*: the ordinary parser read `mode2_type` as `param6` and walked into the next record. `decr_param==3` shares that shape minus `mode2_type`; it is the IMAGE model (see the 2026-09-02 note at the top), ported as `NzImageModel`. ✅ `-cO` is byte-exact on stereo and mono at 8/16/24-bit and on a 6 MB multi-block file exercising `mode2_type=1` plus cross-block predictor state; `native_only_v2` `-cO` 9/10 → **10/10**, TOTAL 75 → **76/80**. ❌ `-co` and `-cc` still decline — their output is *bit-identical to the reference decoder's* on the same payload (verified by building the reference `AudioPred` standalone), so the port is faithful and the reference itself diverges from the real binary on the shapes those two emit. The discriminator is which linear predictors the encoder enables: `-cO`'s working set is `{0,1,3}`, `-co` adds `4`, `-cc` adds `2` and `5`. Sweeping the third pair's order over 13 values does not fix it → needs GDB against `linux32/nz`.
    - **`-cd`/`-cD` audio** — a completely different family: it surfaces as a chunk-header varint `0x0c`, i.e. the same construct as the already-ported `-cf`/`-cF` audio block (`0x04`) but with bit 3 set, which selects real-binary `FUN_080a9ca0` instead of the ported `FUN_080a5bb0`. `AudioPred` is *not* the right decoder here (its 2-byte-length-prefixed bit-count framing does not match). Unported.
 6. Extend real stereo/multichannel audio decode to `-cd`/`-cD` — a real-world corpus sweep found these codecs have near-zero coverage on real audio content (unlike `-cf`/`-cF`, whose stereo prefilter was fixed to 9/9 on the same corpus). These codecs don't have a dedicated prefilter like `-cf`/`-cF` — the gap is presumably in their own entropy/CM paths or the shared `decr_param==0`/BWT path.
 7. ✅ Done: `integrty.doc` declining under `-cc` was initially misattributed to `param2`'s `NzBwtRleDecodeU32` RLE expander (the function that returned `false`), but tracing one level upstream showed `param2` was correct — the CM chunk feeding it had already produced garbage output partway through. Root cause: when a `decr_param==0` chain has a `param6==0` STORED (raw) chunk sitting between two CM-coded chunks, the CM model's rolling byte-window/hash context must still observe those stored bytes to stay in sync with the true output position, even though they were never CM-arithmetic-coded — the port never did this. Confirmed by building the community reference decoder standalone and reproducing the identical corruption on the real archive's exact bytes, then confirming the fix (feed stored bytes through a model-update-only path, `NzCmFeedByte`) against that same reproduction. Real-corpus sweep: `-cc` 31→32/56.
