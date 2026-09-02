@@ -8,6 +8,40 @@ below was reached.
 
 (The bridge produces byte-exact output but the C++ does not decode these paths natively.)
 
+### Measured state, 2026-09-02 (after `c1318b4` + the container-layout fix)
+
+Measured on a **fresh 155-file real-world corpus** (63 MB, 8 categories), because the 61-file corpus
+is saturated at 488/488 and can no longer detect anything: **1221/1240 byte-exact, zero bridge** —
+and the 19 failures are only **TWO causes**.
+
+| method | pass | fail | | method | pass | fail |
+|---|---|---|---|---|---|---|
+| `-cn` | 155 | 0 | | `-cd` | 149 | 6 |
+| `-cf` | 154 | 1 | | `-cD` | 147 | 8 |
+| `-cF` | 154 | 1 | | `-co` | 154 | 1 |
+| `-cc` | 154 | 1 | | `-cO` | 154 | 1 |
+
+**Cause 1 — an unported IMAGE model for uncompressed BMPs (7 of the 19).** One 24-bit BMP fails
+every codec except `-cn`; a file failing across codecs is always one shared cause, and here it is
+content detection. Destroying the `BM` magic makes every codec pass, stripping the 54-byte header
+makes every codec pass, the file extension is irrelevant, and the archive is 3.4 % smaller with the
+magic intact — so a real filter runs. It also fails at 60 KB, so it is not a size/multi-stream
+issue. The detector `FUN_08089770` is decoded in full: it requires `size > 0x35`, `'BM'`, bits
+offset ≤ `0x47f`, `biSize == 0x28`, `biPlanes == 1`, `biCompression == 0`, `biWidth > 0x7f`,
+`biHeight > 0x7f`, and then accepts **24-bit → type 3** or **8-bit → type 1**, the latter only with
+a 256-entry identity grayscale palette. Under `-cd` the decline is `chunk=0xf` = the CM sub-chunk,
+so the detector routes the data through a CM/image model none of the ports implement.
+
+**Cause 2 — a `-cd`/`-cD` prefilter-chunk content bug (12 of the 19).** Five audio/poly files fail
+both, two more only `-cD`; every other codec decodes all of them, so it is the lzhd token path.
+These produce the **full** output and are rejected by the per-entry checksum — wrong bytes, caught,
+never written. The shape is a run of consecutive `chunk=0xc` prefilter sub-chunks followed by
+ordinary `flags=0x1` LZ chunks.
+
+Everything else in this file's older "remaining" notes for `-co`/`-cO` is now closed: see the
+Changelog entry for the two ring-lifetime bugs, which took `-cO` from failing ~7.5 % of real files
+to 1 of 155.
+
 - `lzpf` stereo prefilter (`-cf` AND `-cF`) is now native end-to-end (see the component table below). The remaining `-cF` bridge case is the non-prefilter LZ77 variant-B path on some inputs.
 - `lzhd` (`-cd/-cD`): the coroutine token-LZ is native incl. multi-chunk text, large multi-stream files, and parallel containers (see the component table below). The LZ window is a single per-archive ring (single-container) or a fresh per-stream ring (parallel container) whose size the encoder sets to `round(total_output / 0x10000) · 0x10000` (min 64 KB; modular helpers so non-power-of-two sizes work) — confirmed by GDB on `FUN_08099050` (obj+0x978): `1/3/19/46 × 64 KB` for text50/source.cpp/big_code/repeat_3M. The ring is sized to hold the whole compact recon, so its cursor advances monotonically and never wraps for real archives; it persists across the archive's 1 MB output streams. `-cD` (`nz_lzhds`) shares this entire front end and adds its own literal model — a per-context MTF rank table + adaptive order-N linear predictor, fed by an MSB-first bit reader + Exp-Golomb integer decoder (`nz_lzhds.{h,cpp}`) — now ported and native. The decoder still self-verifies against the stored per-file checksum and bridges on any mismatch (defense in depth). Remaining bridge cases: rare CM/BWT sub-chunks (shared by `-cd`/`-cD`).
 - `optimum1` (`-co`) single-container `decr_param==1` (LZ/CM) blocks are now native (see the component table below); an older theory that large `-co/-cO` used an unreversed "virtual-stream" `DecLZ` framing was disproven by GDB tracing against the real binary — the actual blocker was that `DecLZ` (a port of the *community reference* decoder) is simply never called by the real binary at all. The parallel multi-stream container (flag `0x0f`, >~8 MB) is also native now for BOTH `-co` and `-cO`, reusing the same chunk-record format as `-cf`/`-cd`'s parallel containers. `optimum2` (`-cO`) single-container `decr_param==1` blocks are native too now (its richer 8-context literal mixer + LZP secondary predictor ported into `nz_optimum2_lz.{h,cpp}`). Single-container archives with more than one `stream_tag` segment ("chain" mode — see the roadmap below) are also native now for both. Still bridging for both `-co` and `-cO`: `decr_param==0` (BWT) blocks.
