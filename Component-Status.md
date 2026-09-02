@@ -85,131 +85,122 @@ across differently-generated corpora had been hiding it. Four files (`Moly`, `su
 
 ---
 
-# Decode: everything still missing (audited 2026-09-01)
+# Decode: what is left (audited and closed 2026-09-01)
 
-Measured, not recited. Items A and C below were CLOSED the same day; they are kept
-because the reasoning that found them is the reusable part.
+Four gaps were open at the last audit. All four are closed, and all four turned out to be the
+**same shape of bug: a field or branch combination the common path never emits.** None was
+visible to a test matrix that only ever built archives the default options produce.
 
-## A. Silent corruption -- CLOSED (`37a0ccd`)
+## Closed: BWT stored bucket (`0b8a669`)
 
-**`-co` / `-cO` multi-file archives decoded to wrong bytes and were written to disk
-without being declined.** `-cn`, `-cf`, `-cd` and `-cc` were byte-exact on the same
-input.
+`-co` -- the DEFAULT compressor -- and `-cO` declined on any file mixing high-entropy and
+compressible data from about 1 MB up: an installer, a disk image, a PDF with embedded JPEGs.
 
-Why the checksum gate did not stop it -- a chain worth remembering:
+A BWT block with its entropy layer (`param6 == 1`) splits into 256 buckets by leading symbol, and
+the bucket table is read backwards as (out, in) varint pairs. **When the encoder cannot compress a
+bucket it stores it verbatim and writes `in == 0` to say so** -- the bucket's input length IS its
+output length and there is no per-bucket header. Reading that as a literal zero left the bucket's
+bytes unaccounted for, so every later bucket was distributed from the wrong offset and the first
+one that did carry a header parsed its neighbour's data.
 
-1. multi-file metadata parsing did not extract per-entry checksums, so every entry came
-   back with `has_checksum == false` (visible in `l`, which printed `00000000` where the
-   original prints the real value);
-2. the per-entry verification in `RunLegacyCnExtractOrTest` is guarded by exactly that
-   flag, so it was skipped;
-3. the wrong bytes were written out.
+The community reference has the same gap, so reading it could not settle this. What settled it was
+tracing the raw table reads: the entries with `in == 0` consumed their varint bytes like any other,
+so the zero was **written, not misread** -- and assuming `in == out` for them made `in_pos` land
+within two bytes of the payload end. **No GDB needed.**
 
-**An unverified-metadata gap disabled the check that would have caught a decode bug.**
+## Closed: lzpf dictionary capacity is derived, not searched (`15005b4`)
 
-Closing C did better than turn this into a decline: the real checksums also feed
-`validate_decoded_candidate`, which picks among candidate decodes, so `-co`/`-cO`
-multi-file now decode CORRECTLY.
+`-cf`/`-cF` archives written with `-hn` or `-nm` declined outright. The capacity was found by
+SEARCHING five guesses -- ceil/floor of the total over 64 KiB and over 128 KiB, plus
+`(p1+1)*64 KiB` -- and keeping the first whose decode matched the stored checksum. That only worked
+because a wrong capacity is harmless until the window wraps, and it could not work at all with no
+checksum to adjudicate.
 
-## B. Shapes that decline cleanly (not decoded, but no corruption)
+It is `bytefloat(p1+1) << 16`: `m = (p1+1) & 0xf`, `s = (p1+1) >> 4`, and if `s` then
+`m = (m+16) << (s-1)`. The same mantissa/exponent byte the `-cc` window size and the optimum window
+size already used. Linear in p1 for small values and exponential above, which is why a plain
+`(p1+1)*64 KiB` fits every small archive and misses a large one (p1=38 means 46 × 64 KiB, not 39).
+Found by tabulating `(total, p1, winning cap)` across the real corpus: every row matched, including
+the four where ceil-of-total was wrong. Verified as the ONLY candidate against all three suites
+before being made the primary path.
 
-- **Parallel (`-p<n>`) SINGLE-file**: now native for all eight methods (`be948cc`).
-- **Parallel MULTI-file**: still declines. See "the offset trap" below.
-- **A large multi-file archive** rejected at parse with "Legacy stream prefix is not
-  recognized": this was multi-block parsing, closed by `7b73e5b`.
-- **`-cO` on `doc/Fonts Poster-color.dp`**: the one real-corpus failure, detailed below.
+## Closed: a column's codec bit and its RLE size-field are independent (`9809520`)
 
-## C. Metadata -- CLOSED (`37a0ccd`, `be948cc`)
+`-cdP` and `-cDP` decoded a multi-block archive to wrong bytes (caught by the lzhd self-verify, so
+it declined rather than writing). Each token column starts with a selector byte whose bit 0 picks
+the codec (arith vs raw-store) and whose **remaining bits are a size-field** for a per-column RLE
+run-bit region. These were treated as mutually exclusive, so a raw column WITH RLE (`b0 == 0x02`)
+consumed the wrong byte count and everything after it parsed from the wrong offset. `-cd`/`-cD`
+never emit that combination -- all their columns are `b0 == 0x00` -- which is why eight selectors'
+worth of testing never saw it.
 
-The per-file metadata run is now PARSED rather than sniffed for tag bytes. A legacy
-archive is a flat sequence of `[varint (size<<4)|type][payload]` records; the per-file
-attributes are types 2/4/5/6/7. Validated against the original on 40+ synthesised
-archives (1..200 files, single- and multi-block, sequential and parallel, every checksum
-mode, `-nt`/`-np`, setuid/sticky modes):
+The tell was arithmetic: **a correct chunk has `litsum + summlen == out_size` exactly.**
 
-- **type 2 timestamps** -- `[u32le mtime of the record's first file]`, then a **zigzag
-  bounded-varint delta** per further file. Absent with `-nt`. The stored value is the
-  LOCAL wall clock reinterpreted as UTC, so it must be shifted by `tm_gmtoff` both to
-  print and to restore.
-- **type 4 permissions** -- a sequence of **u16 LE** values `V`, each covering a RUN:
-  `V < 0x1000` is one file with `mode = V`; `V >= 0x1000` is a run of `(V >> 9) - 6`
-  files with `mode = V & 0x1ff`. The ranges are disjoint because the encoder only
-  collapses a run when `mode < 0x200` -- which is also why a repeated setuid/sticky mode
-  (>= 01000) is written once per file instead. Max run is 121, so 200 equal modes encode
-  as 121 + 79. The record is absent with `-np` **and** when every mode is 0600: such an
-  archive is byte-identical to the `-np` one, so absence means "not stored", not
-  "default", and the original then drops the perm column from `l` entirely.
-- **type 5/7 checksums** -- u32le per file (5 = fletcher, 7 = crc32); **type 6** u16le
-  per file (crc16). Absent with `-hn`. `l` always prints 8 hex digits, crc16 included.
+Same commit closed a real memory-safety bug in the same place: the chunk cursor could advance past
+the end of its stream, because `DecodeArithBuffer` reports how many bytes it LOGICALLY consumed and
+that can exceed the buffer it was handed. Once `cur` passed `end`, `(size_t)(end - cur)` underflowed
+to ~2^64 and the next call was handed a two-exabyte "size" -- an out-of-bounds read reached by
+nothing more exotic than an archive written by a different compressor variant.
 
-**Files are handed to the compressor in BLOCKS**, and each block emits its own filename
-table plus the type-2/type-4 records for exactly that table's files, while the checksum
-records form one running list. Reading only the first table lost every file after the
-first block (a 5-file archive listed 3). The general rule, which the sequential case is
-the one-stream instance of: **within each stream, its attribute records cover the entries
-that stream's own tables named, in that order.**
+## Closed: a parallel container holding several files (`a441f48`)
 
-Two extraction details are observable and were wrong:
+`nz a -r <folder>` produces this for anything over about 8 MB, so it is an ordinary shape.
 
-- the original creates a file with `open(O_WRONLY|O_CREAT|O_TRUNC, stored_mode)` and
-  never chmods it (strace-confirmed), so the kernel applies the umask and drops
-  S_ISUID/S_ISGID at creation -- an archived 04755 must land as 0755, which a post-hoc
-  chmod gets wrong. No permission record means mode 0600.
-- the mtime is restored with `utime()` (whole seconds, atime = now);
-  `std::filesystem::last_write_time` left a five-hour skew and a fractional nanosecond.
+**A stream is a WORKER, not a file.** It can carry slices of two different files; one file's slices
+are spread over several streams; and **the type-10 offset is relative to the FILE, not the output**
+-- in a two-file archive both files have a slice at offset 0, and a missing type-10 record means 0
+(the encoder omits it for a slice that is the whole file). That is why the single-file tiling paths
+could only be gated off, never reused: tiling a multi-file archive would have overlapped the files,
+and the per-entry check cannot catch it because a split file has no whole-file checksum, only a
+per-slice one (which is why the original lists such a file as `n/a`).
 
-**The offset trap (why parallel MULTI-file still declines).** A parallel container's
-type-10 offset is the slice's offset **within its file**, not within the output: in a
-two-file archive BOTH files have a slice at offset 0, and one stream can carry slices of
-two different files. Every tiling path writes straight into the whole output, which is
-only the same thing for a single-file archive. Tiling a multi-file one would overlap the
-files, and the per-entry check cannot catch it -- a file split across streams has no
-whole-file checksum, only a per-slice one, which is why the original lists it as `n/a`.
-All four tiling paths are therefore gated on a single-file archive and decline. Support
-needs a per-(stream, table) slice model plus the file ORDER, which is neither record
-order nor size order.
+Within a stream, each type-1 table names one file and length, the following type-10 gives that
+slice's offset inside its file, and the stream's checksum record carries one value per slice in the
+same order. A stream decodes as ONE unit -- its data records are a single chain whose output is its
+slices concatenated -- and each slice lands at its file's base plus its own offset. One generic
+assembler plus four small per-codec closures.
 
-**Method note.** This was entirely black-box: generate archives varying ONE property
-(1/2/3/4/5/6/10/70/200 files, each mode, each switch) and diff the metadata bytes. Two
-wrong models -- a bounded varint, then a bitfield -- both fit the first samples and died
-on the next; the u16 fell out only after tabulating the field in HEX and seeing the low
-byte was invariant. **Tabulate the raw field in hex before theorising about the
-encoding.**
+The file ORDER is not record order either: the first table in the file belongs to whichever worker
+started first. It is the order of the stream whose tables name the most distinct files -- the worker
+that saw the whole job.
 
-## D. Unimplemented on purpose
+## The one failure left
 
-- `w32c` (self-extracting archive creation) -- "intentionally omitted".
-- `-x<file>` exclude, `-br`/`-bw` buffer sizing, `-t<n>` threads and `-m` memory are
-  parsed but do not change behaviour (single-threaded, unbudgeted).
+`-cO` on `doc/Fonts Poster-color.dp`, 1 of 480 corpus cases. `-co` decodes the same file, so it is
+specific to optimum2's own literal model (the 8-context mixer plus LZP secondary predictor). One
+mis-decoded literal at output offset 122018 (after 101226 correct bytes) cascades to
+`FAIL@distance pos=10568 acc=385363 capacity=131072`. **Ruled out:** window size (128K/192K/256K/1M
+all fail identically), `EnsureHeadroom`, and inherited block state. More instances would help.
 
-## E. Latent / never observed -- unverifiable rather than broken
+## Still absent on purpose
 
-- `0xd` / `0xe` chunk nibbles: reachable, never seen in a 71-file plus 90-file sweep.
+- `w32c` (self-extracting archive creation).
+- `-x`, `-br`, `-bw`, `-t<n>` and `-m` are parsed but inert (single-threaded, unbudgeted).
+- `a` writes this project's own container, which the original rejects as "incompatible version
+  (0.90)", and does not compress. Only decode is implemented.
+
+## Latent / never observed
+
+- `0xd` / `0xe` chunk nibbles: reachable, never seen in any sweep.
 - `decr_param == 3`: 0 occurrences in 654 blocks across 357 archives.
 - tt bit `0x20` for `-cc`: wired, no corpus archive sets it.
-- The `-cD` stored-chunk model reset (`7a4d4c5`) is scoped by measured behaviour, not by
-  decompile evidence.
-- A stored LZ block (`decr_param == 1`, `param6 == 0`, `7f07b6d`) has no synthetic
-  reproduction -- eight constructed shapes failed to make the encoder emit one.
-- `FUN_0809bdc0`'s initial table (`85d046e`) is a rule DERIVED from the state its builder
-  leaves; `FUN_080bd760` has no decompile.
-- The text pipeline still declines on unported bits (`text pipeline: unsupported bits`).
+- The `-cD` stored-chunk model reset is scoped by measured behaviour, not decompile evidence.
+- `FUN_0809bdc0`'s initial table is a rule DERIVED from the state its builder leaves.
+- An archive of ONLY zero-byte files extracts to nothing in the original while this decoder creates
+  the empty files (an empty member beside a real one matches). Cosmetic, not a defect.
 
-## F. Test-coverage gaps -- CLOSED for multi-file (`tests/multifile_v2.sh`)
+## Test coverage
 
-Both older suites use only single-file archives and compare only the first extracted
-file, which is why item A was invisible to them at 88/88 and 479/480.
+`tests/multifile_v2.sh` is what closed the blind spot: **all twelve** compressor selectors the
+binary's own usage lists (not the eight this project measured for most of its life), nine archive
+shapes compared as whole extracted TREES -- contents, mode AND mtime -- plus extraction under the
+metadata switches and the listings. **108/108 extract · 36/36 switches · 72/72 listings.**
+`native_only_v2.sh` **96/96**, real corpus **479/480**, units 2553 + 4 + 2.
 
-`tests/multifile_v2.sh` closes that: 8 shapes x 8 methods compared as whole extracted
-TREES -- contents, mode AND mtime -- plus 56 listings across `-nt`/`-np`/`-hn`/`-hc`/`-hC`.
-It was written before the fixes and failed on every one of them. Current: **64/64
-extract, 56/56 list**. The shapes are chosen for the branch each one forces: distinct vs
-repeated permissions (per-file values vs the run form), 70 equal modes (a mid-range run),
-setuid/sticky (never collapses), all-0600 (record omitted entirely), a multi-block mixed
-shape, a `-r` recursive tree, and a `-p4` parallel container.
-
-Still unguarded: parallel MULTI-file (declines), and a stored LZ block has no synthetic
-reproduction (item E).
+**The method lesson.** Every one of the four gaps was found by widening a DIMENSION of the test
+matrix, never by staring at code: twelve selectors instead of eight, MB-scale fixtures instead of
+KB, the option switches, parallel containers, and edge shapes (empty files, repeated paths, UTF-8
+names). Read the tool's own `usage` before believing the matrix is complete.
 
 ---
 
