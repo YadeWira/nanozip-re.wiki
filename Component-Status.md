@@ -85,6 +85,78 @@ across differently-generated corpora had been hiding it. Four files (`Moly`, `su
 
 ---
 
+# Decode: everything still missing (audited 2026-09-01)
+
+Measured, not recited. The per-codec scores below come from single-file archives only,
+which is what both test suites contain -- so the suite numbers do NOT cover several of
+the gaps in this list.
+
+## A. Silent corruption -- the one item that is a correctness RISK
+
+**`-co` / `-cO` multi-file archives decode to wrong bytes and are written to disk
+without being declined.** Verified: three files (6 B, 5000 B, 4 B) compressed with the
+default `-co`, extracted natively, produce the right names and sizes and wrong content.
+`-cn`, `-cf`, `-cd` and `-cc` are byte-exact on the same input.
+
+Why the checksum gate does not stop it -- a chain worth remembering:
+
+1. multi-file metadata parsing does not extract per-entry checksums, so every entry
+   comes back with `has_checksum == false` (visible in `l`, which prints `00000000`
+   where the original prints the real value);
+2. the per-entry verification in `RunLegacyCnExtractOrTest` is guarded by exactly that
+   flag, so it is skipped;
+3. the wrong bytes are written out.
+
+**An unverified-metadata gap disabled the check that would have caught a decode bug.**
+The two fixes are separate, and the metadata one is the SAFER: with checksums present
+this becomes a clean decline instead of corruption. Do that first.
+
+## B. Shapes that decline cleanly (not decoded, but no corruption)
+
+- **Parallel-compressed archives (`-p<n>`)**: `-co -p2` declines with "Detected payload
+  mode: compressed". Not tested for the other codecs.
+- **A large multi-file archive**: 8 members totalling 1.09 GB is rejected at parse with
+  "Legacy stream prefix is not recognized". A SINGLE 1 GB member parses fine, so size
+  alone is not the trigger.
+- **`-cO` on `doc/Fonts Poster-color.dp`**: the one real-corpus failure, detailed below.
+
+## C. Metadata still not extracted
+
+**Per-entry checksums in multi-file archives** (the cause of item A). The record layout
+is known: `t=1` is (varint size, NUL-terminated name) per file, `t=2` is one absolute
+u32 followed by per-file deltas, `t=4` carries permissions, `t=5` holds 4-byte checksums
+-- and those can sit mid-stream rather than in the front run (the same shape `aedeae9`
+fixed for `-cc`, and what also makes a single 1 GB member list with `00000000`).
+Permissions and timestamps are already correct for multi-file.
+
+## D. Unimplemented on purpose
+
+- `w32c` (self-extracting archive creation) -- "intentionally omitted".
+- `-x<file>` exclude, `-br`/`-bw` buffer sizing, `-t<n>` threads and `-m` memory are
+  parsed but do not change behaviour (single-threaded, unbudgeted).
+
+## E. Latent / never observed -- unverifiable rather than broken
+
+- `0xd` / `0xe` chunk nibbles: reachable, never seen in a 71-file plus 90-file sweep.
+- `decr_param == 3`: 0 occurrences in 654 blocks across 357 archives.
+- tt bit `0x20` for `-cc`: wired, no corpus archive sets it.
+- The `-cD` stored-chunk model reset (`7a4d4c5`) is scoped by measured behaviour, not by
+  decompile evidence.
+- A stored LZ block (`decr_param == 1`, `param6 == 0`, `7f07b6d`) has no synthetic
+  reproduction -- eight constructed shapes failed to make the encoder emit one.
+- `FUN_0809bdc0`'s initial table (`85d046e`) is a rule DERIVED from the state its builder
+  leaves; `FUN_080bd760` has no decompile.
+- The text pipeline still declines on unported bits (`text pipeline: unsupported bits`).
+
+## F. Test-coverage gaps -- why the suite numbers are narrower than they look
+
+- **Both suites use only single-file archives**, so item A is invisible to them.
+- Nothing exercises `-p<n>`, directory recursion, or the metadata switches
+  (`-nm`/`-nt`/`-np`/`-sp`/`-h*`) -- all verified by hand here for `-cn`, none guarded.
+- A stored LZ block has no synthetic reproduction (item E).
+
+---
+
 # Open work (as of 2026-09-01, after `85d046e`)
 
 Synthetic suite: **88/88 — 100%**. All eight codecs at 11/11, zero bridge, no fixture needs the legacy
