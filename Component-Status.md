@@ -189,6 +189,25 @@ all fail identically), `EnsureHeadroom`, and inherited block state. More instanc
 - An archive of ONLY zero-byte files extracts to nothing in the original while this decoder creates
   the empty files (an empty member beside a real one matches). Cosmetic, not a defect.
 
+## Measured the way a user runs it, not just the way it is convenient to measure
+
+Every suite sets `NZ_NO_BRIDGE=1`, which is the only honest way to measure *native* decode. It is
+also not how anybody who downloads a binary runs it, and that gap hid a bug that inverted the whole
+point of the project: the CM path cross-checks its native output against a bridge decode as a
+safety net, and it ran that check whenever the bridge was **enabled by configuration**. When the
+check could not run -- because no legacy binary is reachable, which is the normal case for a user
+-- it left the result "unverified" and declined. **Every `-cc` archive failed by default**, while
+the decoder was perfectly capable of decoding it and every suite reported green.
+
+"Enabled" and "available" are different things. The native result is already gated on the stored
+per-file checksum, so the comparison is a bonus; when it cannot run, the native decode is trusted.
+
+Found by running the published binary under `env -i` with no variables set, from a directory with
+no legacy `nz` anywhere near it: 27 of 29 archives produced output, and both missing ones were
+`-cc`. `multifile_v2.sh` now has a phase that does exactly that and byte-compares against the
+oracle. **Lesson: a test harness that configures away the default path is not testing the
+product.**
+
 ## Robustness against input that is not a valid archive
 
 Fuzzed 2026-09-02 before the `v0.3.0-pre` binaries went out (`7e05735`): 761 cases under
