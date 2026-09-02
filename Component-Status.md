@@ -34,7 +34,13 @@ start of the next). Per-codec profile from GDB: `-cc/-cO` flags 0x0f, planes 32/
 `0xf` sub-chunk and the `-cf` bit-3 prefilter-slot block. Byte-exact first build in all 7 codecs; 37 corpus BMPs,
 8/16/24/32-bit and PGM/PPM/TGA/TIFF synthetics (the other three detectors reach the same model), and mixed
 BMP+WAV+text archives all pass. Two unrelated `-co/-cO` declines surfaced by that sweep (an LZ block after two
-BWT blocks in a 153 KB 16-bit BMP; a 1.4 MB BMP on the BWT path) are the new open items.
+BWT blocks in a 153 KB 16-bit BMP; a 1.4 MB BMP on the BWT path) were ONE cause, closed the same evening
+(`65a00a5`): a BWT block's `param15` pass names its match sources as absolute offsets into the accumulated
+**pre-post-filter** stream (reference `mem->data_org`, the LZ window's bytes), not the final output; the port
+matched into `out_data`, which `param1` had already rewritten almost byte for byte, so the copied bytes were
+wrong and so was the window the next LZ block read. Found by dumping the original's ring at the failing
+block's entry (descriptor via the pointer at `obj+0x40`) and asking where the first differing bytes came from.
+The 37-BMP sweep is 259/259; no open decode item is known on any corpus or sweep.
 
 **The scoping record (superseded where it says "CM" / "planes"):** One
 24-bit BMP fails every codec except `-cn`; destroy the `BM` magic and every codec passes. GDB on the
