@@ -117,6 +117,11 @@ full per-codec breakdown, known gaps, and roadmap to 100%.
 `tests/corpus_select.sh` samples ~3000 files (4 KB–20 MB, every category of a 36 000-file format
 collection, all PGM/PPM/TGA/TIFF/BMP images and executables included) and `tests/sweep_run.sh` runs
 `real_corpus_sweep.sh` as resumable background shards over all eight codecs; `NZ_TRACE_CONSTRUCTS=1`
-records which format constructs each decode met. Its first run found three decode bugs (`-cd`/`-cD`
-exe filter + block-RLE chunks, `-cc` stored blocks skipping their post-filters, the `-cD` literal-model
-reset rule) — see the Changelog entries of 2026-09-03.
+records which format constructs each decode met. First run: 24 201 of 24 296 pairs byte-exact, 71
+failures in 21 files, all six causes fixed the same day (`-cd`/`-cD` exe filter + block-RLE chunks; `-cc`
+stored blocks skipping their post-filters; the `-cD` literal-model reset rule (pure-literal chunks > 255
+bytes); the chess transform's literal `[` consuming its two hashed bytes; the exe filter restarting at an
+embedded MZ/ELF executable; the chess resync digit class). Final: **24 272/24 272** (24 pairs skipped: three
+files the original itself refuses). Constructs observed: every image detector (BMP24, TGA24, PGM 8/16, PPM),
+predictor mode 2 only, `-cd` chunk kinds 0x0–0x9, 0xc, 0xf (never 0xd/0xe), text params 0x01/0x08/0x09/0x20/
+0x21/0x28/0x29/0x40/0x41/0x88/0x89/0xc8/0xc9.
