@@ -4,10 +4,13 @@ Detailed reverse-engineering notes and history for [nanozip-re](https://github.c
 byte-exact C++17 reconstruction of the NanoZip 0.09a archiver, with no dependency on the original binary at
 runtime for supported methods.
 
-Start with the [README](https://github.com/YadeWira/nanozip-re#readme) for the project overview, measured
-decode-coverage summary, build/test instructions, and license. This wiki holds the detail that used to live
-there:
+Start with the [README](https://github.com/YadeWira/nanozip-re#readme) for the overview, status table, usage,
+build and license. This wiki holds the detail:
 
+- **[Decode Coverage](Decode-Coverage)** — how decode is measured (synthetic, multi-file, real-world and the
+  3000-file stratified sweep) and the bugs each corpus found.
+- **[Console Parity](Console-Parity)** — the console matrices, damaged-archive behaviour, robustness/fuzzing.
+- **[Architecture](Architecture)** — source layout and the decode pipeline.
 - **[Component Status](Component-Status)** — full per-codec native-decode status, known gaps in detail, and the
   roadmap to 100% native decode.
 - **[Reverse Engineering Notes](Reverse-Engineering-Notes)** — tools, workflow, and the specific findings
