@@ -115,6 +115,8 @@ for the general methodology.
 | 2026-09-03 | **Sweep closed: 24 272/24 272** (d396afc, 17b8bab): three more bugs from the 3000-file sweep — the chess/PGN transform copies the two bytes it hashes after a literal `[` verbatim (`[[wiki]]` markup cached a spurious line), its resync digit class is `1`–`9`, and the `-cd`/`-cD` exe filter restarts its position at an embedded `MZ`/`ELF` executable (`FUN_080c03f0`). 61-file corpus 488/488, release check 95/95. |
 | 2026-09-03 | **Pre-release fuzz round** (3fa76c8, a4c1c33): 1228 corrupt/non-archive inputs under ASan+UBSan (`~/.cache/nzre_tools/fuzz/fuzz.sh`) found a segfault (range coder rewinding before its buffer), two denial-of-service cases (a two-minute store-prefix scan past a truncated file; -cd chunks whose corrupt tokens asked for millions of literals), a heap write in the dictionary text transform, three out-of-bounds reads and several UB sites — all fixed, all suites unchanged. |
 | 2026-09-03 | **v0.9.5-pre** published (tag on 73c3160): 3037-file sweep 24 272/24 272 with six decode fixes, per-stage check bytes reproduced (damaged archives 42/48), console round 3, fuzz 1228/1228 clean after eight robustness fixes, README slimmed. Four static binaries 95/95 each (Windows on the real Win10 VM). |
+| 2026-09-03 | strace + perf stat against the original: banner emitted in one write(2) + separate newline (763a83b); Fletcher16/32 deferred modulo, 2.29 GB test decode 5.44 s → 4.96 s vs original 4.66 s (6b6d844) |
+| 2026-09-03 | Progress engine ported from the original's decompile (per-stream slots, `a MB\|b MB` line, 1-second gate, lazy header, name on writer start); hooks at every block completion in all decoders (05ab3da) |
 
 ## Legacy backlog (historical, pre-progress-log)
 

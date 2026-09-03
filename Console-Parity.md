@@ -38,6 +38,28 @@ current offset, 32-bit `time_t`, empty date field for 0); `Cannot write: <path>`
 `-continue`, `-pause`; `Unknown command:` forms; the `-fo` column; the listing's 38-column name rule;
 prompt = one line, lowercase `y`/`n`/`a`. The remaining differences are progress-redraw timing.
 
+## The progress line (2026-09-03)
+
+The status line is now the original's engine, decompiled (`FUN_0804b740`/`b8d0`/`ba70`, the name
+printer `FUN_0804ab00`, the size humanizer `FUN_0804be20`) and checked with `strace` on single-container,
+8-stream and 16-stream archives at several `-t` values:
+
+* one slot per worker stream holding the bytes it has produced; the first eight are shown, joined by
+  `|` up to the first empty one, each as `<N> MB` (GB past 9 GB), followed by four spaces and one
+  backspace per character written;
+* a worker tick happens at every completed block but redraws only when the whole second of `time()`
+  changed since the previous redraw (so about once a second while blocks complete, silent otherwise);
+* the writer's tick clears the line and prints the file name in 40 columns (`...` + last 37), a space
+  and the fields; it has a gate of its own and fires when a file starts, which for a parallel container
+  is the first block of the first stream;
+* `Compressor #k` lines are printed by the original lazily, in thread-scheduling order; this port prints
+  them all in the header, which is what the original shows whenever the workers start together.
+
+What still differs is timing only: how many redraws a decode gets, which slot ticks first after the
+header, and a short run of spaces the original emits after `Compressor` lines in parallel headers whose
+length (21, 40, 67 in the captures) could not be explained. The banner is also emitted as the original
+does it: one `write(2)` for the two lines, a separate one for the closing newline.
+
 ## Robustness against input that is not a valid archive
 
 Fuzzed with 761 cases under AddressSanitizer + UBSan — truncations, single-bit flips weighted
