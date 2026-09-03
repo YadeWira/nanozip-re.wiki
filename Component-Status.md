@@ -21,6 +21,8 @@ and the 7 failures are **one file, one cause**.
 | `-cF` | 155 | 0 | | `-co` | 155 | 0 |
 | `-cc` | 155 | 0 | | `-cO` | 155 | 0 |
 
+**The legacy bridge is gone (2026-09-02 night):** no code path searches for or runs an original `nz` any more (audit: strace, zero foreign execve; originals unreadable, 95/95). Every "bridges"/"falls back to the bridge" note below is historical — such a stream is now reported as corrupt.
+
 **The image model (`decr_param = 3`) is PORTED — the corpus is at 1240/1240.** `NzImageModel` (`nz_audio.cpp`)
 is `FUN_080a9ca0`/`FUN_080a90c0`: NOT a CM but the audio decoder's 2-D sibling on an audio-shaped object —
 5 LMS planes (`FUN_080bddc0`, plane 4 shared across channels, 0..3 per channel), the same bit-count +
