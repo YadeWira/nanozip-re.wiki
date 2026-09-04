@@ -26,6 +26,7 @@ naive writer produces values one short per continuation byte. `WriteLegacyVarint
 | 0 | data: a codec stream, or a slice of one |
 | 1 | filename table: `(size varint, name, 0x00)` repeated, one entry per file the block starts |
 | 2 | mtimes: one `u32le` absolute, then a zigzag varint delta per following file |
+| 3 | Windows file attributes: one nibble per entry, `8 \| READONLY \| HIDDEN<<1 \| SYSTEM<<2`, high nibble first, zero-padded; omitted when every file is plain. What the Windows encoder writes instead of type 4 |
 | 4 | permission runs: `u16le`, either `(mode << 4) \| (run - 1)` or, for values ≥ 0x1000, `run = (v >> 9) - 6` with `mode = v & 0x1ff` |
 | 5 / 6 / 7 | checksums: Fletcher32 / CRC16 / CRC32, one per file; **payload of size 0** instead declares the archive's checksum kind |
 | 8 / 9 | `-fo` owner runs: `u16le` `(id << 4) \| (run - 1)`, uid then gid |
@@ -108,7 +109,9 @@ report a mismatch under the *file's* name with the *slice's* values.
   stored **plus the reader's** -- so an archive moved between zones shifts (quirk 31). Zero means
   "no timestamp" and is left alone on extraction.
 * **Permissions** come from the type-4 runs; absent means "not stored", which the original then
-  extracts as mode 0600 and lists without a permission column. Setuid and sticky bits survive.
+  extracts as mode 0600 and lists without a permission column. Setuid and sticky bits survive. A
+  Windows encoder writes type 3 instead, and the Linux original maps those attributes to a mode
+  (0400 read-only, 0600 otherwise) -- so an encoder has to pick the record its platform writes.
 * **Directories** are not stored at all: they are recreated from the paths, always with mode 0700.
 * **Symbolic links and unreadable files never reach an archive** -- `a -r` skips them silently
   (quirk 45), so an encoder has nothing to write for them.
