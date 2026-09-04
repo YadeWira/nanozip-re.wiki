@@ -1,0 +1,135 @@
+# Format notes for the encoder
+
+Everything the decoder had to learn about how a NanoZip 0.09a archive is laid out, in one place,
+because the encode phase has to write it all back. Each statement here is either measured against
+`nz 0.09 alpha/Linux32` or transcribed from its decompile; the file and line references point at the
+port, where the same facts sit next to the code that uses them.
+
+This page is a reference, not a tutorial: it says what the bytes are, not how to compress well.
+
+## The container
+
+```
+ae 01 "NanoZip 0.09 alpha"        magic + signature (the version is parsed out of the text)
+1f 0f 09 <flag>                   stream marker; flag 0x05..0x0f, and 0x0f means "parallel"
+<record> <record> ...             a chain of records, each (size << 4) | type as a varint
+```
+
+**Varint** (`ReadLegacyVarint`, `sfx_archive.cpp`): little-endian 7 bits per byte, and every
+continuation byte adds `((byte & 0x7f) + 1) << shift` -- the `+1` is what makes it *not* LEB128, so a
+naive writer produces values one short per continuation byte. `WriteLegacyVarint` is the inverse.
+
+**Record types** (main stream unless noted):
+
+| type | payload |
+|---|---|
+| 0 | data: a codec stream, or a slice of one |
+| 1 | filename table: `(size varint, name, 0x00)` repeated, one entry per file the block starts |
+| 2 | mtimes: one `u32le` absolute, then a zigzag varint delta per following file |
+| 4 | permission runs: `u16le`, either `(mode << 4) \| (run - 1)` or, for values ≥ 0x1000, `run = (v >> 9) - 6` with `mode = v & 0x1ff` |
+| 5 / 6 / 7 | checksums: Fletcher32 / CRC16 / CRC32, one per file; **payload of size 0** instead declares the archive's checksum kind |
+| 8 / 9 | `-fo` owner runs: `u16le` `(id << 4) \| (run - 1)`, uid then gid |
+| 10 | `u32le` output offset of the slice the preceding table entry introduced |
+| 11 | codec record: `[p0] [p1] [p2] ...` -- see below |
+| 15 | extension: one more byte carries `(stream << 4) \| type`, and `stream == 0` means `type + 15` |
+
+A record longer than ~32 KB of payload is **split into several records of the same type**, and the
+split falls wherever the boundary lands: it does not restart the encoding. The one exception is the
+one to be careful about -- the original's own mtime reader restarts at each record, which is why an
+archive of more than ~32 765 files has bogus timestamps from that entry on (quirk 43). An encoder
+that writes one run per block avoids the whole question.
+
+**The codec record** (type 11) is where the method lives: `method = (payload size << 4) | 11`, so
+0x2b is the lzpf/lzhd family, 0x3b the optimum family and 0x4b the CM. Then
+
+* `p0` selects the engine: 0 store, 1 `-cf`, 2 `-cF`, 3 `-cd`, 4 `-cD`, 5 `-co`, 6 `-cO`, 7 `-cc`.
+* `p1` is the LZ window / dictionary as a **byte-float**: `x = p1 + 1`, mantissa `m = x & 0xf`,
+  exponent `s = x >> 4`, and `if (s) m = (m + 16) << (s - 1)`; the size is `m << 16`. The same
+  encoding gives the `-cc` window, the lzpf dictionary capacity and the `-cd` ring size.
+* `p2` is the **block size**, the same byte-float. The decoder only needs it for the `[N MB]` figure
+  on the `Compressor` line -- which is computed from the block, not the window (quirk 46) -- but an
+  encoder has to choose it, and it is what bounds every block below.
+* `-cc` adds a fourth byte: high nibble + 20 and low nibble + 18 are the two CM table size exponents.
+
+## Blocks
+
+Every codec stream is a chain of `[stream tag][block][block]...`, where the stream tag is the record
+framing itself (`(size << 4) | 0`) and each block carries its own header.
+
+**The optimum family** (`-co`/`-cO`, and `-cc` with its own variant): a 4-byte little-endian header
+(payload size), then per-block flags that select the post-filter chain -- `decr_param` (0 BWT, 1 LZ,
+2 audio, 3 image), `param6`, `param2`, `param1`, the text-transform mask, `dece`, `param14`,
+`param15` -- and then one **check byte per decoding stage**, consumed last-in-first-out. A stage's
+check byte is `Fletcher32(stage output) % 255` (`FUN_080c0220`); the stages, in the order the bytes
+appear, are payload, entropy-decoded BWT buckets, inverse BWT, param14, param15. An encoder must emit
+them or the original's decoder rejects the block -- and they are also the fastest way to find out
+which stage a port gets wrong.
+
+**The text-transform mask** dispatches, in this order: 0x80 param14, 0x10 tt16-number, 0x08 word
+dictionary, 0x04 html, 0x02 insert-linefeed, 0x20 line-RLE, 0x40 chess/PGN, 0x01 CR to CRLF. The
+tt16 and insert-linefeed transforms read a dedicated arithmetic side stream, which the block header
+carries as a varint-prefixed string; the others take none. `-cd` chunks have no field for a side
+stream, so those two bits cannot appear there.
+
+**lzpf** (`-cf`/`-cF`): a per-block header whose low bits select literal, LZ77-with-side-stream,
+raw-bytecode LZ77 or prefilter, with the block's output size in the upper bits (0 meaning 0x8000).
+The window is a ring of the dictionary capacity, cleared from the cursor to the end plus 32 KB of
+slack whenever fewer than 32 KB remain. Literal and prefilter blocks must also backfill the hash
+table, sparsely or densely depending on the variant, or later matches read stale entries.
+
+**`-cd`/`-cD`**: 32 KB chunks, each with a low nibble that is a *dispatch value*, not a bitmask --
+0xf is the CM sub-chunk, `(flags & 0xc) == 0xc` the prefilter sub-chunk, anything else the token LZ;
+bits 2 and 3 then add the exe filter and the text pipeline. A `0xc` chunk has no second varint: its
+output size is `size_field ? size_field - 1 : 0x8000`.
+
+## Parallel containers
+
+An input above ~8 MB becomes a parallel container (marker flag 0x0f). Each worker writes its own
+record run into the same chain, tagged with its stream id through the type-15 extension:
+
+```
+per stream:  [type 5/6/7 size 0]  [type 11 codec]  [type 1 table]  [type 10 offset]
+             [type 2 mtimes] [type 4 perms] [type 5 checksums]  [type 0 data] [type 0 data] ...
+```
+
+The type-10 offset is **relative to the file the table entry named**, not to the whole output, so in a
+multi-file container two different files both have a slice at offset 0 -- and if the same file is
+archived twice, both copies get the same offsets and simply overwrite each other (quirk 44). A
+stream's slices, in table order, are the concatenation of its output; a stream is a worker, not a
+file, so it can carry the tail of one file and the whole of the next.
+
+Every slice carries its own checksum, and the checksums of a table's entries are listed in table
+order (possibly split across records). The original's workers verify a slice as it completes and
+report a mismatch under the *file's* name with the *slice's* values.
+
+## Metadata
+
+* **Timestamps** are stored as epoch seconds **minus the writer's UTC offset**, and read back as
+  stored **plus the reader's** -- so an archive moved between zones shifts (quirk 31). Zero means
+  "no timestamp" and is left alone on extraction.
+* **Permissions** come from the type-4 runs; absent means "not stored", which the original then
+  extracts as mode 0600 and lists without a permission column. Setuid and sticky bits survive.
+* **Directories** are not stored at all: they are recreated from the paths, always with mode 0700.
+* **Symbolic links and unreadable files never reach an archive** -- `a -r` skips them silently
+  (quirk 45), so an encoder has nothing to write for them.
+* An **empty file** is a normal entry of size 0 (its checksum field is `ffffffff` for Fletcher32).
+
+## Self-extractors
+
+`w32c` writes a Windows PE stub (`nz_w32c.sfx`, 120 KB) followed by a normal archive. The decoder
+finds the archive by scanning the PE headers for the end of the image (`LegacySfxDataOffset`), so an
+encoder only has to append. `l`, `t` and `x` behave exactly as on the `.nz` inside
+(`tests/sfx_exe.sh`).
+
+## What this port writes today
+
+`RunAddNativeLegacyStream` (`sfx_archive.cpp`) writes a legacy container with **stored** payloads
+only: the codec record, one filename table, the metadata records and one type-0 data record per
+file, no compression and no type-2/4/10/15 records. It is enough for the original to list and extract
+the result, and it is the skeleton the encode phase grows into. The separate `NZR1` container this
+port could also write is **not** a NanoZip format -- the original cannot read it -- and the encode
+phase removes it.
+
+The first step of that phase is not code but a harness: compress the same input with the original and
+with this port under every codec, and compare the two archives byte for byte. Anything the original
+writes that this page does not explain shows up there.

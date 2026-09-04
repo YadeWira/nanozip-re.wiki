@@ -17,3 +17,5 @@ build and license. This wiki holds the detail:
   (addresses, formulas, table contents) discovered along the way.
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
+
+* [Format notes for the encoder](Format-Notes-for-Encode)
