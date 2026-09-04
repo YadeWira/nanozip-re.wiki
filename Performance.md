@@ -20,7 +20,8 @@ Decode speed against the original, measured 2026-09-03 on the same machine (Xeon
 
 | archive | original | nz_recon |
 |---|---|---|
-| 2.29 GB tar, `-cf`, 16 worker streams | 4.78 s | 5.16 s |
+| 2.29 GB tar, `-cf`, 16 worker streams, `t` | 4.75 s | 4.0 s |
+| 2.29 GB tar, `-cf`, 16 worker streams, `x` (writes 2.29 GB) | 4.6 s | 5.5 s |
 | 400 MB synthetic, `-cO -p1` (BWT + audio model blocks) | 27.2 s | 30.2 s |
 | 400 MB synthetic, `-co`, 8 streams, `-t1` | 51.9 s | 32.0 s |
 
@@ -37,12 +38,15 @@ Decode speed against the original, measured 2026-09-03 on the same machine (Xeon
   interleaved and on threads. The 256 BWT buckets, each with its own decoder, are decoded on threads too.
 * `-cd`/`-cD`: the text pipeline allocated and zeroed two whole-output buffers per 32 KB chunk (89 % of
   the decode, 15.4 s vs 1.5 s). Persistent per-thread scratch, re-zeroed only where written.
+* Parallel `-cf`/`-cF` streams decode straight into their slice of the output; the output buffer is no longer a zeroed `std::vector` (2.3 GB of memset on one thread before any worker could start, every page faulted twice). `t` on the 2.29 GB archive: 5.16 s → 4.0 s.
 * The `-cO` mixer (dot product and weight update) is MMX in the original (`pmaddwd`, `pmulhw`/`psraw`/`paddsw`); ours was scalar with 64-bit multiplies. Now SSE2, bit-identical. The trace/dump switches on the per-bit path of both optimum cores compile in only with `-DNZOPT_DEBUG` (the write-watch hook with `-DNZO2_WATCH`). `-cO` 53.8 s → 37.4 s.
 
 ## Where the remaining gap is
 
 `-cO`: the LZP hash lookup alone is 12 % of the loop and the shared per-bit tail updates a dozen scratch
-cells in memory. `-cc`: the CM is inherently slow in both. `-cD`: the order-32 predictor. Output is still assembled whole in memory (kernel page clearing is
-~13 % on the 2.29 GB archive); streaming it out is the next structural step. Tooling and the profiling
+cells in memory. `-cc`: the CM is inherently slow in both. `-cD`: the order-32 predictor. Output is still assembled whole in memory and written after the decode; the original writes each
+file while its streams decode, which is why it is faster on `x` of a huge file (and why the 32-bit builds
+cannot decode archives above 2 GB). A writer that consumes completed slices during the decode is the
+remaining structural step. Tooling and the profiling
 recipe (the original is stripped: samples are aggregated per Ghidra function) are kept with the
 project's private tooling under `perf/`.
