@@ -121,6 +121,7 @@ for the general methodology.
 | 2026-09-03 | SSE2 mixer in the -cO core + debug switches of both optimum cores compile-time (ecbfdeb): mixed 137 MB tar -cO 53.8 s → 37.4 s (original 34.9 s), -co 14.2 s (original 19.1 s) |
 | 2026-09-03 | Parallel lzpf streams decode straight into an uninitialised output buffer (ByteBuffer, 4ed8835): 2.29 GB `t` 5.16 s → 4.0 s (original 4.75 s) |
 | 2026-09-03 | **v0.9.6-pre** published (1ccb316): progress engine of the original, decode speed round (faster than the original on -co/-cd/-cf; 2.29 GB test 4.0 s vs 4.75 s), fuzz 1228/1228 clean, four binaries verified (win10 VM) |
+| 2026-09-04 | Post-release hygiene: TSan clean on the threaded BWT/bucket/stream paths; NZ_THREADS reaches the BWT pool; debug-build syntax check and the benchmark script in-tree; verification package 52 archives / 100 hashes (parallel containers of every codec, also fuzz seeds); fuzz found a pre-existing 8 s corrupt -cD case (3.2 GB declared chunk) → bounded (b9cf9be) |
 
 ## Legacy backlog (historical, pre-progress-log)
 
