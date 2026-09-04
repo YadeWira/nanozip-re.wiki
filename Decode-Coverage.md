@@ -135,3 +135,22 @@ multi-file ones failed in all seven compressed codecs until the filename-table f
 line identical in 96/112 (`corrupt_compare_parallel.sh`). A 16-stream 2.5 GB `-cf` archive extracts
 in 5.8 s with the workers writing as they finish; peak RSS 6.7 GB (the archive is read whole and each
 worker holds its stream), which is the next thing to reduce.
+
+## Windows-made archives (2026-09-04)
+
+The Windows binaries of 0.09a decode as well as the Linux ones, and they exercise one thing no Linux
+archive does: **file attributes** instead of POSIX permissions (record type 3). Eight codecs archived
+with the 32-bit Windows original and one set with the 64-bit one, each extracted and listed against
+the original's own output:
+
+| checked | result |
+|---|---|
+| Contents and listings, 8 codecs, through wine | identical to the Linux original's extraction |
+| Contents, sizes and **attributes**, 8 codecs, on a real Windows 10 machine | identical to the Windows original's extraction, our 32- and 64-bit builds |
+| `l` and `t` console, our builds vs the Windows original | identical (32 comparisons through wine, and the same on the VM) |
+| `Threads:` | identical on Linux, under wine and on Windows -- it comes from the CPU, not the OS |
+| Timestamps across zones | identical in both directions (writer and reader zones varied) |
+
+The attribute record is omitted for a block whose files are all plain, so a multi-block archive
+carries it for some blocks only; the entries it does not cover list as plain. `-cd` and `-cf`
+archives, which have two metadata runs where `-cc` has one, are what made that visible.
