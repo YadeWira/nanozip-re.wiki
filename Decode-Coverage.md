@@ -125,3 +125,13 @@ embedded MZ/ELF executable; the chess resync digit class). Final: **24 272/24 27
 files the original itself refuses). Constructs observed: every image detector (BMP24, TGA24, PGM 8/16, PPM),
 predictor mode 2 only, `-cd` chunk kinds 0x0–0x9, 0xc, 0xf (never 0xd/0xe), text params 0x01/0x08/0x09/0x20/
 0x21/0x28/0x29/0x40/0x41/0x88/0x89/0xc8/0xc9.
+
+## Parallel containers, single- and multi-file (2026-09-04)
+
+Eight `pf_*` (one 2.5 MB file, `-p4`) and eight `pmf_*` (seven files including an empty and a 6-byte
+one, `-p4`) fixtures made by the original, one per codec, decode byte-exact in `x` and `t`; the
+multi-file ones failed in all seven compressed codecs until the filename-table fix. Damaged variants
+(flips at 30/50/60/80/90/99 %, cut at 85 %): 104/112 identical trees against the original, report
+line identical in 96/112 (`corrupt_compare_parallel.sh`). A 16-stream 2.5 GB `-cf` archive extracts
+in 5.8 s with the workers writing as they finish; peak RSS 6.7 GB (the archive is read whole and each
+worker holds its stream), which is the next thing to reduce.

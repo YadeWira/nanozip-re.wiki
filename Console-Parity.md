@@ -80,6 +80,14 @@ does it: one `write(2)` for the two lines, a separate one for the closing newlin
   its clear-line sequence sized to the previous status line; it reaches stdout in a different write
   boundary than ours and is timing-dependent, so it is left alone.
 
+## Round 5 (2026-09-04, parallel containers)
+
+`x` and `t` on `-pN` containers now go through the worker sink: file names appear when a worker's
+cursor enters the file, `Checksum mismatch` lines carry the slice's values under the file's name,
+`Cannot write` names the path as the original does (relative unless `-o` gave a root), and the
+corruption line is the original's `status·256 + slot`. Matrices unchanged except the inherent items
+(progress-tick timing, the `Linux32`/`Linux64` banner, the encode commands).
+
 ## Robustness against input that is not a valid archive
 
 Fuzzed with 761 cases under AddressSanitizer + UBSan — truncations, single-bit flips weighted

@@ -62,3 +62,29 @@ get closed.
 - **CM text-transform `tt_flags=0x10` (word-list)** — blocker is a bug in the **CM decoder**, not the transform (confirmed 2026-06-01). Ground truth via GDB on `linux32/nz`: break at the transform entry `0x080a3340`, dump its input buffer (= the CM decoder's real output). That stream is 99.95% printable text, whereas the ported `NzCmDecode` diverges at byte 26 (bit 5) and produces garbage. The transform itself is secondary (near size-preserving substitution of common words with `0/1/2` tokens). A standalone harness reproduces the divergence deterministically; CM params were ruled out by sweep. The wrong value is one of the three mixing stages in `CM_Input_Bit` (linear mixer / modelg APM / cmc). The decode-side transform tree (`fcn.080a3340` → `a28a0`/`a1b60`, range coder + word table) is mapped and ready to port once the CM decoder is fixed.
 - **CM `-cc` decode function is unlocated in this build (2026-06-02)** — the documented CM engine addresses (`0x0809e600`, `0x080a5c70`) and the dispatcher (`0x080aa850`) do **not** execute during `-cc` decompression: every breakpoint set on them is unhit, and `0x080aa850` is hit once with `method byte = 0` then returns early (no-op). So the real per-`-cc` decode routine is elsewhere in the stripped static binary and still has to be located before the byte-26 mixing-stage bug can be pinned to a specific instruction. Bits 0–208 decode identical to legacy (model state in sync), so this is a deterministic prediction/weight-update formula bug, not flag drift.
 - **lzpf stereo-split inter-channel predictor `FUN_08096e20` (2026-06-02 / 2026-06-03)** — root cause of the stereo `-cf/-cF` audio gap. Mono is fully native byte-exact. Stereo was decoding (header OK, `decode_ok=1`) but produced wrong samples from offset 44 because the native path skipped inter-channel decorrelation. The function is a 2-stage cascaded sign-sign LMS 4-tap adaptive predictor (MMX path + scalar fallback at `0x8097199`); primitives: predict `0x80beaa0`, update `0x80beae0`, base-predict `0x80be8e0`, base-update `0x80be820`. Driver: ch1 predicts from 0; ch2 predicts using ch1's **reconstructed** sample (inter-channel). **Ported 2026-06-03** as scalar equivalent `ApplyLmsInterChannel` in `lzpf_arith.cpp`; state persists across blocks via caller-managed `LmsObject` (0x2070 bytes per object, 2 objects per block). Verified byte-exact on synthetic correlated stereo WAV. Coverage estimate for prefilter upgraded to **100%**.
+
+### The parallel writer (2026-09-04)
+
+Measured on 112 damaged `-p4` containers (8 codecs, 7 corruptions, single- and multi-file) with
+strace, GDB and per-slice diffs of the output. A `-pN` archive is written by its **workers**: each
+opens the output file itself (one `open O_CREAT|O_TRUNC`, then one `open O_WRONLY` per other worker)
+and writes its stream at absolute offsets. Hence a failed stream leaves a **hole of zeros** the size
+of its slice, or a short file when it was the last slot. Flush units: the CM family per codec block,
+lzpf per member segment, `-cd`/`-cD` per file group (a filename table's files); a status error keeps
+nothing of the unit in flight, a stream that merely ends short flushes what it produced. A group's
+first file is created, empty, when the worker starts the group, the group's later files when bytes
+reach them; groups after a failure never appear; the other workers carry on. Slice checksums (one
+per table entry, the values listed in table order and possibly split over several type-5/6/7
+records) are verified as each slice completes and a mismatch prints `Checksum mismatch [stored
+computed]: <file>` with the slice's values under the file's name, then the normal footer. A status
+error prints `code status·256 + slot`; plain `status` only when a later record step of the same
+slot noticed it first (`FUN_08092470` returns `slot+0xe8` at entry). A data record cut by the end
+of the archive is never dispatched (a `-cn` worker copies its bytes and zero-pads the slice, its
+checksum computed over the padded slice, `ffffffff` when nothing arrived); the cut worker reports a
+codec-specific short-end status: `-cc`/`-co` `Unexpected end of file`, `-cO` 100, lzpf 2 (4 when a
+whole group had no data left), `-cd`/`-cD` 4 (1). Inside a parallel stream the lzpf worker does not
+stop at an overrun; it clamps and reports at the next header (4 or 2). A multi-file container's
+type-1 record is a **table** of (size, name) pairs, one per file the block starts — reading only the
+first pair made every compressed codec decline multi-file `-pN` archives with several files per
+stream. Reproduced in `sfx_archive.cpp` (`namespace psink`); tooling in
+`~/.cache/nzre_tools/cli_parity/corrupt_compare_parallel.sh` and `ERROR_CODES.md`.
