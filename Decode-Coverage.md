@@ -146,7 +146,7 @@ the original's own output:
 | checked | result |
 |---|---|
 | Contents and listings, 8 codecs, through wine | identical to the Linux original's extraction |
-| Contents, sizes and **attributes**, 8 codecs, on a real Windows 10 machine | identical to the Windows original's extraction, our 32- and 64-bit builds |
+| Contents, sizes and **attributes**, 8 codecs, on a real Windows 10 machine | identical to the Windows original's extraction, our 32- and 64-bit builds (47 of 48 checks identical, the remaining one a progress-tick difference) |
 | `l` and `t` console, our builds vs the Windows original | identical (32 comparisons through wine, and the same on the VM) |
 | `Threads:` | identical on Linux, under wine and on Windows -- it comes from the CPU, not the OS |
 | Timestamps across zones | identical in both directions (writer and reader zones varied) |
