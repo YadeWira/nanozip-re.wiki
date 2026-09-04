@@ -9,7 +9,7 @@ build and license. This wiki holds the detail:
 
 - **[Decode Coverage](Decode-Coverage)** — how decode is measured (synthetic, multi-file, real-world and the
   3000-file stratified sweep) and the bugs each corpus found.
-- **[Console Parity](Console-Parity)** — the console matrices, damaged-archive behaviour, robustness/fuzzing.
+- **[Console Parity](Console-Parity) · [Performance](Performance)** — the console matrices, damaged-archive behaviour, robustness/fuzzing.
 - **[Architecture](Architecture)** — source layout and the decode pipeline.
 - **[Component Status](Component-Status)** — full per-codec native-decode status, known gaps in detail, and the
   roadmap to 100% native decode.

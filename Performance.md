@@ -1,0 +1,49 @@
+# Performance
+
+Decode speed against the original, measured 2026-09-03 on the same machine (Xeon E5-2697A v4, 64 threads),
+`t` (test) mode, wall time, best of one run each. All changes below are byte-exact: the suites
+(release package 95/95, synthetic 96/96, multi-file 144+72, real corpus 488/488, damaged archives
+42/48) did not move.
+
+## Mixed 137 MB tar (205 real files: text, documents, images, executables, audio, fonts), single container (`-p1`)
+
+| codec | original | nz_recon | ratio |
+|---|---|---|---|
+| `-co` nz_optimum1 | 18.4 s | 15.9 s | 0.86 |
+| `-cO` nz_optimum2 | 34.6 s | 53.8 s | 1.55 |
+| `-cc` nz_cm | 144.8 s | 162.7 s | 1.12 |
+| `-cd` nz_lzhd | 1.52 s | 1.48 s | 0.97 |
+| `-cD` nz_lzhds | 1.71 s | 2.24 s | 1.31 |
+| `-cf` nz_lzpf | 1.45 s | 1.59 s | 1.10 |
+
+## Large archives
+
+| archive | original | nz_recon |
+|---|---|---|
+| 2.29 GB tar, `-cf`, 16 worker streams | 4.78 s | 5.16 s |
+| 400 MB synthetic, `-cO -p1` (BWT + audio model blocks) | 27.2 s | 30.2 s |
+| 400 MB synthetic, `-co`, 8 streams, `-t1` | 51.9 s | 32.0 s |
+
+## What the round changed (all found by profiling both binaries on the same archive)
+
+* Fletcher16/32 reduced once per 64 KB block instead of per byte (was 14 % of a `-cf` decode).
+* The trace/dump switches were read with `getenv()` inside per-symbol loops: 3–9 % of every decode. Cached
+  per call site (`NZ_ENV`).
+* The audio sign-LMS predictor is MMX in the original (`paddsw`/`psubsw` update, `pmaddwd` dot product);
+  ours was scalar. Now SSE2, bit-identical by construction.
+* The inverse BWT was one dependent chain of cache misses. The original (`FUN_0809d370`) walks many
+  independent chains and stitches them from the primary index; ported, including its start-detection
+  trick (chain id in the start index's low byte) and the cumulative-table symbol lookup, walked
+  interleaved and on threads. The 256 BWT buckets, each with its own decoder, are decoded on threads too.
+* `-cd`/`-cD`: the text pipeline allocated and zeroed two whole-output buffers per 32 KB chunk (89 % of
+  the decode, 15.4 s vs 1.5 s). Persistent per-thread scratch, re-zeroed only where written.
+* The `NZO2_WATCH` model-write hook of the `-cO` core is compiled out by default (10 %).
+
+## Where the remaining gap is
+
+`-cO`: the nz_optimum2 mixer core is a scalar transliteration of an MMX routine (`FUN_080a5d90`,
+`pmaddwd`/`psubsw`); the LZP hash lookup alone is 12 % of the loop. `-cc`: the CM is inherently slow in
+both. `-cD`: the order-32 predictor. Output is still assembled whole in memory (kernel page clearing is
+~13 % on the 2.29 GB archive); streaming it out is the next structural step. Tooling and the profiling
+recipe (the original is stripped: samples are aggregated per Ghidra function) are kept with the
+project's private tooling under `perf/`.

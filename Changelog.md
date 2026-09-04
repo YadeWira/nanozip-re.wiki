@@ -117,6 +117,7 @@ for the general methodology.
 | 2026-09-03 | **v0.9.5-pre** published (tag on 73c3160): 3037-file sweep 24 272/24 272 with six decode fixes, per-stage check bytes reproduced (damaged archives 42/48), console round 3, fuzz 1228/1228 clean after eight robustness fixes, README slimmed. Four static binaries 95/95 each (Windows on the real Win10 VM). |
 | 2026-09-03 | strace + perf stat against the original: banner emitted in one write(2) + separate newline (763a83b); Fletcher16/32 deferred modulo, 2.29 GB test decode 5.44 s → 4.96 s vs original 4.66 s (6b6d844) |
 | 2026-09-03 | Progress engine ported from the original's decompile (per-stream slots, `a MB\|b MB` line, 1-second gate, lazy header, name on writer start); hooks at every block completion in all decoders (05ab3da) |
+| 2026-09-03 | Decode speed round against the original: NZ_ENV cached switches (4934ae7), SSE2 audio predictor (df2f559), chained + threaded inverse BWT (cd923a6), threaded BWT buckets (799d669), -cd/-cD text pipeline scratch (162b17c, 15.4 s → 1.5 s), optimum2 watch hook out (see [Performance](Performance)) |
 
 ## Legacy backlog (historical, pre-progress-log)
 
