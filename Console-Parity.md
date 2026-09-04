@@ -60,6 +60,26 @@ header, and a short run of spaces the original emits after `Compressor` lines in
 length (21, 40, 67 in the captures) could not be explained. The banner is also emitted as the original
 does it: one `write(2)` for the two lines, a separate one for the closing newline.
 
+## Round 4 (2026-09-04)
+
+* **Damaged archives report like the original.** GDB on its report method, its fatal handler and a
+  hardware watchpoint on the worker slot's status word, plus the decompiles of the four codec objects'
+  status methods, gave the model: every codec returns a status per stream step; the driver prints it plain
+  when a later record made it notice, or as `status·256 + slot` when the failing record was the last (so
+  a truncated archive says 25600, 4096, 1536, 512). The per-codec tables are in the catalogue (item 4).
+  `Internal error: <id>!` is a fatal assertion with constant ids and exit 255 (item 39). Of the 48 damaged
+  cases, 39 print the identical report line, `l` agrees on 47; the rest are the original's crashes and
+  uninitialised memory (items 26, 27) and four `-cf`/`-cF` cases where the original decodes a corrupt
+  block's garbage differently.
+* `-fo` restores ownership the way the original does: `fchown` on the open descriptor, result ignored.
+* `info` and the banner's CPU field come from CPUID, like the original, which prints the same lines with
+  `/proc/cpuinfo` unreadable.
+* The header carries the `Compressor #k` lines of the workers already running when it goes out; later
+  workers get theirs at their first block, as the original prints them lazily.
+* The run of spaces the original emits after `Compressor` lines in parallel headers (21, 40, 67 wide) is
+  its clear-line sequence sized to the previous status line; it reaches stdout in a different write
+  boundary than ours and is timing-dependent, so it is left alone.
+
 ## Robustness against input that is not a valid archive
 
 Fuzzed with 761 cases under AddressSanitizer + UBSan — truncations, single-bit flips weighted

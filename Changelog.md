@@ -122,6 +122,7 @@ for the general methodology.
 | 2026-09-03 | Parallel lzpf streams decode straight into an uninitialised output buffer (ByteBuffer, 4ed8835): 2.29 GB `t` 5.16 s → 4.0 s (original 4.75 s) |
 | 2026-09-03 | **v0.9.6-pre** published (1ccb316): progress engine of the original, decode speed round (faster than the original on -co/-cd/-cf; 2.29 GB test 4.0 s vs 4.75 s), fuzz 1228/1228 clean, four binaries verified (win10 VM) |
 | 2026-09-04 | Post-release hygiene: TSan clean on the threaded BWT/bucket/stream paths; NZ_THREADS reaches the BWT pool; debug-build syntax check and the benchmark script in-tree; verification package 52 archives / 100 hashes (parallel containers of every codec, also fuzz seeds); fuzz found a pre-existing 8 s corrupt -cD case (3.2 GB declared chunk) → bounded (b9cf9be) |
+| 2026-09-04 | Damaged archives 1:1: the original's error-code model reproduced from its detection points (6a94c9a); -fo ownership, CPUID host facts, lazy Compressor lines (cb43c13); QUIRKS items 4/27/39/40 |
 
 ## Legacy backlog (historical, pre-progress-log)
 
