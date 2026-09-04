@@ -102,3 +102,30 @@ entry, not per call** — a valid decode needs exactly 8 bit decodes per output 
 the chunks are cut, and a per-call bound still lets a corrupt header multiply the work by inventing
 chunks.
 
+
+## Round 6 (2026-09-04, the reader/decoder boundary)
+
+Truncating `m_<codec>.nz` one byte at a time around its first data record shows exactly where the
+original stops being a reader and starts being a decoder:
+
+* While the **record framing** is incomplete — the cut lands in a metadata record, in the filename
+  table, or in the record header itself — every codec reports `Archive corrupted. Unexpected end of
+  file.` and prints **no `Compressor #k` line at all**, because the decompressor object is created
+  only when a data record is dispatched.
+* Once that header is whole, the codec's own status appears: `-cn` silent, `-cd`/`-cD` 1024,
+  `-cf`/`-cF` 512 — except `-cc`/`-co`/`-cO`, which keep saying `Unexpected end of file` until five
+  payload bytes exist, the width of their block header.
+
+Both rules are ported (quirk 51). The statuses in the second bullet are not yet: we say 25600 for
+`-cd`/`-cf` and 1280/1536 for `-cD`/`-cF` where the original says 1024/512.
+
+Three other differences closed in the same round: the usage text's `argv[0]` is not a difference
+(the comparison normalises it), the order of the parallel `Compressor` lines is the scheduler's (six
+runs of the original on one archive gave four orders, quirk 43, so the comparison sorts them), and
+`w32c` with no archive name now says `Error: Archive name missing...` instead of jumping to the
+"SFX creation is omitted" notice. `a` with a path that matches nothing says `No files found with
+<path>` and `Nothing to do (no files found).`
+
+Of the 182 matrix cases, **90 are byte-identical, 86 differ only in status-line writes, and 6 are
+real**: `a` and `s` compressing (the encode phase), and the four documented departures — the hostile
+paths, the all-empty archive, and the prompt with stdin closed.
