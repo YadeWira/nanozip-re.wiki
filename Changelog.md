@@ -118,6 +118,7 @@ for the general methodology.
 | 2026-09-03 | strace + perf stat against the original: banner emitted in one write(2) + separate newline (763a83b); Fletcher16/32 deferred modulo, 2.29 GB test decode 5.44 s → 4.96 s vs original 4.66 s (6b6d844) |
 | 2026-09-03 | Progress engine ported from the original's decompile (per-stream slots, `a MB\|b MB` line, 1-second gate, lazy header, name on writer start); hooks at every block completion in all decoders (05ab3da) |
 | 2026-09-03 | Decode speed round against the original: NZ_ENV cached switches (4934ae7), SSE2 audio predictor (df2f559), chained + threaded inverse BWT (cd923a6), threaded BWT buckets (799d669), -cd/-cD text pipeline scratch (162b17c, 15.4 s → 1.5 s), optimum2 watch hook out (see [Performance](Performance)) |
+| 2026-09-03 | SSE2 mixer in the -cO core + debug switches of both optimum cores compile-time (ecbfdeb): mixed 137 MB tar -cO 53.8 s → 37.4 s (original 34.9 s), -co 14.2 s (original 19.1 s) |
 
 ## Legacy backlog (historical, pre-progress-log)
 

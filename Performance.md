@@ -9,12 +9,12 @@ Decode speed against the original, measured 2026-09-03 on the same machine (Xeon
 
 | codec | original | nz_recon | ratio |
 |---|---|---|---|
-| `-co` nz_optimum1 | 18.4 s | 15.9 s | 0.86 |
-| `-cO` nz_optimum2 | 34.6 s | 53.8 s | 1.55 |
-| `-cc` nz_cm | 144.8 s | 162.7 s | 1.12 |
-| `-cd` nz_lzhd | 1.52 s | 1.48 s | 0.97 |
-| `-cD` nz_lzhds | 1.71 s | 2.24 s | 1.31 |
-| `-cf` nz_lzpf | 1.45 s | 1.59 s | 1.10 |
+| `-co` nz_optimum1 | 19.1 s | 14.2 s | 0.74 |
+| `-cO` nz_optimum2 | 34.9 s | 37.4 s | 1.07 |
+| `-cc` nz_cm | 146.1 s | 170.2 s | 1.16 |
+| `-cd` nz_lzhd | 1.57 s | 1.50 s | 0.95 |
+| `-cD` nz_lzhds | 1.71 s | 2.26 s | 1.32 |
+| `-cf` nz_lzpf | 1.51 s | 1.49 s | 0.99 |
 
 ## Large archives
 
@@ -37,13 +37,12 @@ Decode speed against the original, measured 2026-09-03 on the same machine (Xeon
   interleaved and on threads. The 256 BWT buckets, each with its own decoder, are decoded on threads too.
 * `-cd`/`-cD`: the text pipeline allocated and zeroed two whole-output buffers per 32 KB chunk (89 % of
   the decode, 15.4 s vs 1.5 s). Persistent per-thread scratch, re-zeroed only where written.
-* The `NZO2_WATCH` model-write hook of the `-cO` core is compiled out by default (10 %).
+* The `-cO` mixer (dot product and weight update) is MMX in the original (`pmaddwd`, `pmulhw`/`psraw`/`paddsw`); ours was scalar with 64-bit multiplies. Now SSE2, bit-identical. The trace/dump switches on the per-bit path of both optimum cores compile in only with `-DNZOPT_DEBUG` (the write-watch hook with `-DNZO2_WATCH`). `-cO` 53.8 s → 37.4 s.
 
 ## Where the remaining gap is
 
-`-cO`: the nz_optimum2 mixer core is a scalar transliteration of an MMX routine (`FUN_080a5d90`,
-`pmaddwd`/`psubsw`); the LZP hash lookup alone is 12 % of the loop. `-cc`: the CM is inherently slow in
-both. `-cD`: the order-32 predictor. Output is still assembled whole in memory (kernel page clearing is
+`-cO`: the LZP hash lookup alone is 12 % of the loop and the shared per-bit tail updates a dozen scratch
+cells in memory. `-cc`: the CM is inherently slow in both. `-cD`: the order-32 predictor. Output is still assembled whole in memory (kernel page clearing is
 ~13 % on the 2.29 GB archive); streaming it out is the next structural step. Tooling and the profiling
 recipe (the original is stripped: samples are aggregated per Ghidra function) are kept with the
 project's private tooling under `perf/`.
