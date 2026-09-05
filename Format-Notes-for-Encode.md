@@ -178,5 +178,39 @@ What `a -cn` does, byte for byte (`tests/encode/oracle.sh`, 28/28 identical):
   and splits its record there (the source of quirk 43).
 * **The codec record** is `[p0][enc(window) - 1]` for store, lzpf and lzhd; `-co`/`-cO` add
   `enc(block) - 1`; `-cc` a fourth byte `(a << 4) - 0x52 + b` from its two table exponents.
-* Above 8 MB of input the original splits the work into worker streams (a parallel container);
-  the store writer does not do that yet.
+* The store never splits the work into worker streams on its own (the driver forces one worker for
+  p0 == 0; the 8 MB threshold applies to the compressing codecs): a parallel store exists only with `-pN`.
+
+## Writing a parallel store container, `-pN` (measured 2026-09-05, milestone 2, 1ebbca2)
+
+* **The split.** `per = total / N` over the sizes of every file in the list (ghosts included, see below);
+  worker k owns the global byte range `[k*per, (k+1)*per)`, the last one takes the rest; `-pN` is
+  honoured even when the input has fewer than N bytes (per = 0): the workers with an empty range write
+  their kind and codec records and nothing else. Each worker's window is `dec(enc(per))`, minimum
+  65536, and its `Compressor #k` figure comes from it.
+* **A worker's list** is what its range touches, in the global (sorted) order, with one twist: a piece
+  that is a SLICE of a file (the range cuts it) is PREPENDED to the list, a whole file is appended; every
+  slice gets a type-10 record (u64 offset inside the file) right after the table that names it, the head
+  slice included (offset 0). The stream's bytes come out in LIST order -- worker 1 of a `-p3` over 7/5/8 MB
+  files starts with the head of the third file, then the tail of the first, then the whole second one.
+* **Per block** the same metadata as the single stream, over the worker's pieces in list order: tables of
+  the pieces starting in the block, their stamps and modes, the checksums of the pieces ending in it
+  (a slice's checksum covers the slice). A 0-byte file at offset == total belongs to the LAST worker
+  (announced in its last block, Fletcher ffffffff); one at an inner boundary belongs to the worker whose
+  range starts there.
+* **Emission order** under `-t1` (the only reproducible one -- other thread counts interleave the
+  workers as the scheduler runs them): the LAST worker's kind+codec records first, then workers 1..N-1 in
+  order (each its header if not yet written, then its body), then worker 0. With nothing to store at all
+  (only 0-byte files) every header goes out first and the last worker's block follows them all.
+* **The console** (`Threads:`, `Compressor`, progress, footer) is described under
+  [Console parity](Console-Parity#the-console-of-a); the archive itself does not depend on it.
+
+## Ghosts: `-x` matches and unreadable files (measured 2026-09-05)
+
+A file that matches an `-x` pattern, or that cannot be opened (chmod 000), is NOT dropped by the scan.
+It stays in the list, its size counts for the worker split and for the window, and when the reader
+reaches it the original prints `Cannot open: <path as scanned>` and stores nothing -- no table entry,
+no checksum, no bytes. `-x` is matched (fnmatch, `*` crossing `/`) against the path as scanned:
+`-xb.bin` does not exclude `./b.bin` under `-r .`, `-x*.dat` does exclude `sub/c.dat`, and `-xc.dat`
+does not exclude `sub/c.dat`. A stream that holds only ghosts writes its kind and codec records and no
+block at all (`a -cn -xa.txt x.nz a.txt` is a 27-byte archive). See quirk 53.

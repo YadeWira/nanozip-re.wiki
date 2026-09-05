@@ -149,3 +149,33 @@ that five more records of that slot lay ahead. Such a decline now records its pl
 the rule applies, and the three cases that must stay shifted (`pmf_o 0.50/0.60`, `pmf_Ou 0.60`, all
 failing inside their slot's last record) still do. "Produced nothing" is NOT the criterion -- tried and
 refuted the same day. Damaged parallel reports 102/112.
+
+
+## The console of `a`
+
+Measured 2026-09-05 on `a -cn` (the same engine the decoder's side uses, `FUN_0804b740` /
+`FUN_0804ab00` / `FUN_0804acc0`); `tests/encode/oracle.sh` compares it after removing the timing figures.
+
+* `Threads: T, memory: 512 MB` with `T = min(-t, host)`; `, IO-buffers: R+W MB` (default 20+4, `-br`/`-bw`)
+  only when T > 1 -- a `-t1` run has no IO buffers, so `-v` prints `Setting up IO write buffer: 0 MB` and
+  the `Compressor` lines carry no `IO-buffer:` clause. `Warning: number of compressors set is higher
+  than the number of threads!` precedes `Archive:` when `-pN` exceeds T.
+* One `Compressor #k: none [M MB]` per worker, in order, `M = ((window>>19)+1)>>1` of that worker's
+  window; `-v` appends ` IO-buffer: R/N MB.` (half-up).
+* The progress line: a file-start tick clears the line, prints the name (40 columns, "..." plus the last
+  37 when longer) as SCANNED (`./x` under `.`, `sub/x` for `sub`, the full path under `-sp`), a space,
+  then the fields; a block tick redraws the fields. The fields are the slots 0.. up to the first slot
+  still at zero, joined by `|`, each `pct%` with `pct = ((done>>10)|1)*100 / ((total>>10)|1)` -- KB units
+  OR'd with 1 -- where done = the bytes of the worker's completed blocks (a ghost's bytes join at the next
+  block end) and total = the worker's range; then four spaces and one backspace per character. Each tick
+  is gated by the whole second of `time()` (its own variable for the file tick and the block tick), so a
+  run under a second prints the name, an empty field, and ONE figure after the first block: `100%` for a
+  one-block store, the block-1 figure for two (75501 bytes -> `89%`), and an EMPTY field for `-pN -t1`
+  (worker N-1 runs first, slot 0 is still zero). Empty files get a name tick too.
+* `Cannot open: <path>` (after a clear) when the reader reaches a ghost (quirk 53).
+* `Compressed X into Y in T, R` then `IO-in: T, R.` -- times in whole milliseconds, so one byte prints
+  `1000 B/s`; the IO-in time is the time spent reading; ` IO-out: T, R` (no period) is appended only when
+  writing took a measurable millisecond, which is why it comes and goes between runs.
+* Not reproducible: which worker's name shows and what the fields hold when the original runs its
+  workers on several threads (the archive itself is not reproducible then either), and a second name or
+  figure when a run straddles a whole second.
