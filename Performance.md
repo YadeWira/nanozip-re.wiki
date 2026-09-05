@@ -9,7 +9,7 @@ Decode speed against the original, measured 2026-09-03 on the same machine (Xeon
 
 | codec | original | nz_recon | ratio |
 |---|---|---|---|
-| `-co` nz_optimum1 | 19.1 s | 14.2 s | 0.74 |
+| `-co` nz_optimum1 | 18.5 s | 22.1 s | 1.19 |
 | `-cO` nz_optimum2 | 34.9 s | 37.4 s | 1.07 |
 | `-cc` nz_cm | 146.1 s | 170.2 s | 1.16 |
 | `-cd` nz_lzhd | 1.57 s | 1.50 s | 0.95 |
@@ -23,7 +23,15 @@ Decode speed against the original, measured 2026-09-03 on the same machine (Xeon
 | 2.29 GB tar, `-cf`, 16 worker streams, `t` | 4.75 s | 4.0 s |
 | 2.29 GB tar, `-cf`, 16 worker streams, `x` (writes 2.29 GB) | 4.6 s | 5.5 s |
 | 400 MB synthetic, `-cO -p1` (BWT + audio model blocks) | 27.2 s | 30.2 s |
-| 400 MB synthetic, `-co`, 8 streams, `-t1` | 51.9 s | 32.0 s |
+| 400 MB synthetic, `-co`, 8 streams, `-t1` | 29.0 s | 33.3 s |
+| 400 MB synthetic, `-co`, 8 streams, default threads | 3.84 s | 3.69 s |
+
+**Correction (2026-09-04 evening).** The `-co` figures first published here (14.2 s on the tar, 32.0 s on
+the 400 MB synthetic with `-t1`) were measured on decodes that FAILED part-way with `code 100`: both
+archives have a stored LZ block between two LZ blocks, and until 2aa48c4 the model was not cold-started
+after it, so the decode stopped early and the benchmark only measured the prefix. The rows above are the
+complete decodes, re-measured on a quiet machine; `-co` is 1.19x the original's time, not 0.74x. The
+benchmark script now fails a row whose output carries `Archive corrupted` or `Checksum mismatch`.
 
 ## What the round changed (all found by profiling both binaries on the same archive)
 
