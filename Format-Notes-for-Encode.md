@@ -245,5 +245,21 @@ function names; the ones that took measuring:
   is `[hdr byte][prefix bytes][misaligned tail][side stream per channel][side bits]`; the encoder declines
   (literal, flags 0) when that is not smaller than the aligned sample bytes. The models persist across
   prefilter blocks and reset after any other block.
-* **Not yet:** the image path (BMP/PGM/PPM/TGA/TIFF headers at a block start route the block to the image
-  model with mode 2), and thread counts other than -t1 (a reader/compressor race in the original).
+* **Image.** A block whose first bytes are a BMP (BITMAPINFOHEADER, 24-bit, or 8-bit with the grayscale
+  palette 0,0x10101,0x20202,...), PGM/PPM (P5/P6, height >= 64), TGA (type 2, 24-bit, descriptor & 0xdf == 0)
+  or TIFF (II/MM, uncompressed, 8 bits, 1 or 3 samples) header with width in 128..0x3fff and height >= 128
+  goes to the image model when the block's randomness score is above 0x32 -- and so does every later block
+  while the image has rows left, whatever it contains. The block encoder first runs a gate over the first
+  1016 bytes (vertical-delta sum vs 50 per byte for 1- and 3-byte groups; an LZ match count through a
+  65536-entry table that is UNINITIALISED STACK, reused as the residual planes of the same call, so the
+  previous image block's residuals are its initial content -- quirk 55; when 62.5 % or more matched, Huffman
+  costs of context-novelty symbols vs vertical deltas). The block is `[hdr][prefix code byte(s)][width-1 u16
+  unless the object's width already matches][prefix bytes verbatim][misaligned tail bytes verbatim][one
+  Huffman stream per plane][side bits]` with the side bits opened by mode 2 and two zero flags; residual =
+  sample - ((left + 1 + above) >> 1) over a 32768-sample ring, planar; declined (literal, flags 0) when the
+  total is not below the aligned sample bytes. The image object (rings, row/column counters, format) persists
+  across chunk boundaries and is reset after every non-prefilter block -- audio blocks do not reset it.
+  The DECODER mirrors this per family: lzpf resets it on LZ/literal blocks only, -cd/-cD on every non-image
+  chunk, -co/-cO/-cc on every non-image block (audio included), and the reset also re-initialises the four
+  bit-count models when the profile's flag bit 0 is set.
+* **Not yet:** thread counts other than -t1 (a reader/compressor race in the original).
