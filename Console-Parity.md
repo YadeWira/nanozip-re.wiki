@@ -116,8 +116,10 @@ original stops being a reader and starts being a decoder:
   `-cf`/`-cF` 512 — except `-cc`/`-co`/`-cO`, which keep saying `Unexpected end of file` until five
   payload bytes exist, the width of their block header.
 
-Both rules are ported (quirk 51). The statuses in the second bullet are not yet: we say 25600 for
-`-cd`/`-cf` and 1280/1536 for `-cD`/`-cF` where the original says 1024/512.
+All of it is ported (quirk 51): the constant holds for ANY cut inside the first data record, and is the
+same short-end table the parallel sink uses. `tests/parity/truncation_sweep.sh` (8 codecs x 19 cuts): 105 of
+152 identical; the rest are cuts beyond the first record of the LZ families, where the original decodes the
+cut block's garbage, and the store cuts of quirk 26.
 
 Three other differences closed in the same round: the usage text's `argv[0]` is not a difference
 (the comparison normalises it), the order of the parallel `Compressor` lines is the scheduler's (six
