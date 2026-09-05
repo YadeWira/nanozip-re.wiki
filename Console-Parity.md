@@ -129,3 +129,12 @@ runs of the original on one archive gave four orders, quirk 43, so the compariso
 Of the 182 matrix cases, **90 are byte-identical, 86 differ only in status-line writes, and 6 are
 real**: `a` and `s` compressing (the encode phase), and the four documented departures — the hostile
 paths, the all-empty archive, and the prompt with stdin closed.
+
+## Round 7 (2026-09-04, the parallel listing order)
+
+`tests/checksum_modes.sh` (every codec x every `-h` mode x single/parallel, 240 checks) left exactly
+one class of difference: the order a parallel container lists its files. Read off the original with
+GDB (see the Reverse-Engineering notes: the per-stream lists are merged in stream-id order, runs
+spliced at the head, split slices summed into the entry already listed), ported, 240/240. Console
+matrices: 92 identical, 84 timing-only, 6 real (the two compression commands and the four documented
+departures).

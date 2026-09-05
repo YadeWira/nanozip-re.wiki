@@ -136,7 +136,25 @@ continue
 ```
 
 Entries are **prepended**, so the listing is the reverse of creation order, and the first entry of
-all never writes the head (the list was empty). On a `-p3` container of five files the creation order
-came out `b.bin, c.dat, e.md, d.log, a.txt` while the records name them `c.dat, b.bin, e.md, (c.dat),
-d.log, (e.md), a.txt` -- so the rule behind it is still open (quirk 52). Everything else about the
-entries matches, so this is a listing-order question only.
+all never writes the head (the list was empty). A `bt` at the head write named the writer:
+`FUN_080922a0(dst, src)`, the **merge** of one worker stream's entry list into the global one. Breaking
+at its entry and walking both lists (header at `obj+0x60`: `[0]` = sentinel node = header+8, `[1]` =
+tail node, `[3]` = count; a node's first word is the next node, and the "current" entry of an iterator
+`p` is `*p`, so walk `p = hdr[0]; while (p != hdr[1]) { e = *p; ...; p = e; }`) gave the whole rule:
+
+* streams are merged in **stream-id order** into an initially empty global list;
+* the merge walks the stream's list (table order) collecting a run; an entry with flag `0x21 & 0x10`
+  -- a slice of a file split across streams, i.e. a table followed by a type-10 offset record, set on
+  the offset-0 slice too -- ends the run: the run is spliced at the **head** of the global list in its
+  own order, then the slice is looked up by name in the global list and, if found, its size is added
+  to that entry and its checksum word zeroed (the listing's `n/a`) and the slice freed; if not found it
+  starts the next run. The remainder of the stream is spliced at the head as well.
+
+`-p3` of five files: s0 `[c.dat* b.bin]`, s1 `[e.md* c.dat* d.log]`, s2 `[e.md* a.txt]` (`*` = split)
+-> after s0 `[c.dat b.bin]`, after s1 `[d.log e.md c.dat b.bin]`, after s2 `[a.txt d.log e.md c.dat
+b.bin]` = the original's listing. Ported 8a3fd75; quirk 52 reproduced (240/240 in
+`tests/checksum_modes.sh`). Script: `~/.cache/nzre_tools/cli_parity/parallel_list_merge.gdb`.
+
+Two GDB traps met on the way: a user-defined command splits its arguments on whitespace, so
+`walk *(unsigned int*)($esp+4)` arrives as two arguments -- put the value in a convenience variable
+first; and `$ss` is the SS segment register, so `set $ss = ...` fails with "Couldn't write registers".
