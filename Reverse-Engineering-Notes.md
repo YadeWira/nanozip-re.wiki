@@ -88,3 +88,55 @@ type-1 record is a **table** of (size, name) pairs, one per file the block start
 first pair made every compressed codec decline multi-file `-pN` archives with several files per
 stream. Reproduced in `sfx_archive.cpp` (`namespace psink`); tooling in
 `~/.cache/nzre_tools/cli_parity/corrupt_compare_parallel.sh` and `ERROR_CODES.md`.
+
+## Reading the original's entry list (2026-09-04)
+
+The `l` command walks a singly-linked list: at `0x8049618` (inside the listing loop of the big
+`FUN_080483b0`) `%ebx` is the current node and `*(unsigned int*)$ebx` the next one. A node is
+
+| offset | field |
+|---|---|
+| 0x00 | next node |
+| 0x04 | size (64-bit, low then high at 0x08) |
+| 0x0c | mtime |
+| 0x10 | checksum |
+| 0x14 | pointer to the name |
+| 0x18 | name length |
+| 0x20 | permissions (`0xffff01b4` = 0664) |
+
+The list head is the `next` word of a sentinel that lives on the listing function's **stack**, so its
+address is stable for a given command line. Read it once:
+
+```
+break *0x8049618
+commands
+  silent
+  printf "SENTINEL=%p\n", $ebx
+  continue
+end
+run l <archive>
+```
+
+then watch it from the start of the program to see every insertion **in creation order**, with the
+name of each node:
+
+```
+break *0x80483b0
+run l <archive>
+watch *(unsigned int*)<sentinel>
+commands
+  silent
+  set $h = *(unsigned int*)<sentinel>
+  if $h != 0
+    printf "CREATE %p %s\n", $h, *(char**)($h + 0x14)
+  end
+  continue
+end
+continue
+```
+
+Entries are **prepended**, so the listing is the reverse of creation order, and the first entry of
+all never writes the head (the list was empty). On a `-p3` container of five files the creation order
+came out `b.bin, c.dat, e.md, d.log, a.txt` while the records name them `c.dat, b.bin, e.md, (c.dat),
+d.log, (e.md), a.txt` -- so the rule behind it is still open (quirk 52). Everything else about the
+entries matches, so this is a listing-order question only.
