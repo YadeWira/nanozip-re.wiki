@@ -136,3 +136,16 @@ phase removes it.
 The first step of that phase is not code but a harness: compress the same input with the original and
 with this port under every codec, and compare the two archives byte for byte. Anything the original
 writes that this page does not explain shows up there.
+
+## A stored LZ block cold-starts the -co/-cO model (measured 2026-09-04)
+
+In a `-co`/`-cO` stream the LZ engine's adaptive model persists from one LZ block to the next,
+including across intervening BWT blocks (`decr_param=0`) -- streams with `LZ BWT BWT BWT LZ` decode
+with the model carried over. A **stored LZ block** (`decr_param=1, param6=0`: the payload is the
+output, no size18) is the exception: after it the model starts cold, so the next LZ block of the
+stream is decoded from the initial tables, not from what the previous LZ block adapted. A stored
+BWT-kind block (`decr_param=0, param6=0`) does not reset anything. The window (ring) is fed by every
+block kind and never reset. Measured on a 130 MB `.cab` as `-co -p16` where exactly one worker
+stream had `ST LZ ST BWT BWT BWT LZ LZ`; fixture `co_stlz.nz` (`LZ ST LZ`) in the verification
+package. An encoder that stores a block must therefore reset its own model at that point, or its
+next LZ block will not decode.
