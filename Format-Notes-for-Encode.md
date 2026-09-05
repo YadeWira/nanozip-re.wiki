@@ -214,3 +214,36 @@ no checksum, no bytes. `-x` is matched (fnmatch, `*` crossing `/`) against the p
 `-xb.bin` does not exclude `./b.bin` under `-r .`, `-x*.dat` does exclude `sub/c.dat`, and `-xc.dat`
 does not exclude `sub/c.dat`. A stream that holds only ghosts writes its kind and codec records and no
 block at all (`a -cn -xa.txt x.nz a.txt` is a 27-byte archive). See quirk 53.
+
+## Writing lzpf (-cf/-cF): what the port reproduces (milestones 3a/3b, 2026-09-05)
+
+The rules are in the code (`src/nz_lzpf_encoder.cpp`, `src/nz_lzpf_audio_enc.cpp`) with the original's
+function names; the ones that took measuring:
+
+* **Blocks and chunks.** The reader hands the compressor chunks of at most 1 MB; a chunk ends at a file
+  boundary once 64 KB are in hand, and a file larger than 64 KB never joins a started chunk. Each chunk is
+  one DATA record made of 32 KB blocks (the last one shorter). The block header varint carries
+  `flags + size*8` (size 0x8000 written as 0), or `size*16 + 4 + image*8` for a prefilter block.
+* **Block kinds.** Literal with flags 0 (the randomness score of 15-bit pair hashes is above 0xe8 and the
+  first 256 bytes would not shrink under the parse) -- sparse hash backfill; literal with flags 1 (the
+  parse ran but the side stream did not pay) -- dense backfill; flags 3 = bytecode + Huffman side stream
+  with its u16 count, flags 2 = raw bytecode (the side stream failed for a bytecode shorter than the
+  block); bit 2 = the exe filter was applied to the window copy (the metric: repeated E8/E9 targets in the
+  first 8 KB, counted against the last four).
+* **The parse** (FUN_0805a190) is greedy over the same hash table the decoder rebuilds (init 3, the window
+  cursor starts at 4 with four zero bytes before the data); the escape 0xf7 tries a 16-byte-keyed long
+  match only when the OUTPUT position is 4-byte aligned (an address quirk of the original, reproduced by
+  tracking the block's output offset); a match of 136 bytes or more, or a long match, becomes the "last
+  long match" the next block may resume at its head.
+* **The side stream** (FUN_080757d0): Huffman lengths from the in-place tree with frequency scaling
+  until the longest is 12; the code-length stream simulates four transmission modes at once and keeps
+  the best score; the symbols are written MSB-first in 32-bit words; the mask table's entry 0 is 1.
+* **Audio.** Per block the analysis job runs the probe (a RIFF/AIFF header, else the statistical detector),
+  the decision and the exe metric; the probe has two copies -- the job's and the codec's -- and the codec's
+  is replaced before every block, so the encoder's alignment carry survives only into a chunk's first
+  block and a WAV's header bytes repeat as the prefix of every later block (quirk 54). A prefilter block
+  is `[hdr byte][prefix bytes][misaligned tail][side stream per channel][side bits]`; the encoder declines
+  (literal, flags 0) when that is not smaller than the aligned sample bytes. The models persist across
+  prefilter blocks and reset after any other block.
+* **Not yet:** the image path (BMP/PGM/PPM/TGA/TIFF headers at a block start route the block to the image
+  model with mode 2), and thread counts other than -t1 (a reader/compressor race in the original).
