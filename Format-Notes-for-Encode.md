@@ -149,3 +149,34 @@ block kind and never reset. Measured on a 130 MB `.cab` as `-co -p16` where exac
 stream had `ST LZ ST BWT BWT BWT LZ LZ`; fixture `co_stlz.nz` (`LZ ST LZ`) in the verification
 package. An encoder that stores a block must therefore reset its own model at that point, or its
 next LZ block will not decode.
+
+## Writing a store container (measured 2026-09-05, milestone 1 of the encode phase, 8b0af78)
+
+What `a -cn` does, byte for byte (`tests/encode/oracle.sh`, 28/28 identical):
+
+* **The header is two records.** `ae 01 "NanoZip 0.09 alpha"` is a type-14 record (varint `(18 << 4) | 14`)
+  holding the signature; `1f 0f 09` is a type-30 record (15 + extension byte 0x0f) with payload 0x09.
+* **The file scan.** Per argument: readdir of the directory part, fnmatch of the pattern against every
+  name, regular files appended in readdir order; a directory that matches is recursed with `*` under
+  `-r` (`.` and `..` skipped; `a -r x.nz .` stores names without `./`); "No files found with <arg>"
+  when an argument matched nothing; no argument at all means `*`.
+* **The order** is a merge sort of that list (`-s<mode>`, default `e`): split at n/2, take the LEFT
+  element when it compares less, the RIGHT on ties. `-se`: extension (after the last `.` following the
+  last `/`, the empty string when none, `.hidden` -> `hidden`) compared with `tolower()`, then the
+  64-bit size ascending, then the whole name with strcmp; `-sa`: name; `-ss`: size; `-sn`: no sort.
+* **The window** (`p1`) is the byte-float NEAREST to the total input: `u = (size + 0x8000) >> 16`,
+  `u < 16` as is, else the top bit and the four below it rounded half up; minimum 65536. For store
+  the DATA blocks are `window` bytes each (98303 bytes -> p1 0, 98304 -> p1 1; 200000 -> 196608 + 3392).
+* **Per block, before its DATA record**: the type-1 table of the files whose first byte lies inside
+  the block (a file starting exactly at the block end waits for the next block; a 0-byte file at the
+  boundary belongs to this one); their mtimes (type 2: u32le `mtime - UTC offset` of the first, then
+  zigzag deltas as legacy varints) unless `-nt`; their permission runs (type 4: u16le mode, or
+  `((run + 6) << 9) | mode` for a run of equal modes below 0x200, capped at 0xfdff) unless `-np`, and
+  omitted altogether when every mode in the run is 0600; uid then gid (types 8/9, u16) under `-fo`;
+  then the checksums (type 5/6/7; 2 bytes for crc16, 4 otherwise) of the files that END inside the
+  block, a 0-byte file's Fletcher being ffffffff. Every one of these emitters buffers 32768 bytes
+  and splits its record there (the source of quirk 43).
+* **The codec record** is `[p0][enc(window) - 1]` for store, lzpf and lzhd; `-co`/`-cO` add
+  `enc(block) - 1`; `-cc` a fourth byte `(a << 4) - 0x52 + b` from its two table exponents.
+* Above 8 MB of input the original splits the work into worker streams (a parallel container);
+  the store writer does not do that yet.
