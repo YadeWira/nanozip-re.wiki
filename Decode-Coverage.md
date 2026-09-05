@@ -154,3 +154,13 @@ the original's own output:
 The attribute record is omitted for a block whose files are all plain, so a multi-block archive
 carries it for some blocks only; the entries it does not cover list as plain. `-cd` and `-cf`
 archives, which have two metadata runs where `-cc` has one, are what made that visible.
+
+## Large files (2026-09-04)
+
+`tests/real_corpus_sweep.sh` over the 20-300 MB stratified set, four shards of one frozen binary: **744
+file x codec pairs**. The run reported four failures; all four were closed by that day's commits -- three
+by fixes that landed while the sweep ran (re-tested byte-exact with the current binary: `audio_026_Intro`
+and `image_019_church-raw.dng` under `-cc`, `poly_011_DDS-DuplexHouse` under `-cc`) and one by a new
+rule the sweep itself exposed: a stored LZ block cold-starts the `-co`/`-cO` model (`other_003_data1.cab`,
+130 MB, `-co -p16`; fixture `co_stlz.nz`). Re-test a sweep's failures with the CURRENT binary before
+investigating them.
