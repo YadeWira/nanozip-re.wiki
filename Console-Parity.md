@@ -140,3 +140,12 @@ GDB (see the Reverse-Engineering notes: the per-stream lists are merged in strea
 spliced at the head, split slices summed into the entry already listed), ported, 240/240. Console
 matrices: 92 identical, 84 timing-only, 6 real (the two compression commands and the four documented
 departures).
+
+## Round 8 (2026-09-04, the last plain-vs-shifted case)
+
+`pmf_o 0.30` printed `code 25600` where the original prints `code 100`: the failing block of stream 0 was
+declined by the engine without a status, so no input position reached the sink and it could not tell
+that five more records of that slot lay ahead. Such a decline now records its place (`derr::SetPos`),
+the rule applies, and the three cases that must stay shifted (`pmf_o 0.50/0.60`, `pmf_Ou 0.60`, all
+failing inside their slot's last record) still do. "Produced nothing" is NOT the criterion -- tried and
+refuted the same day. Damaged parallel reports 102/112.
