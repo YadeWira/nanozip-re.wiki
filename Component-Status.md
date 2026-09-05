@@ -30,9 +30,10 @@ to the original apart from the timing-dependent items listed in [Console Parity]
 
 ## Absent on purpose
 
-- Compression (`a`, `s`) and self-extractor creation (`w32c`). The decode phase ended with
-  **v0.9.9-pre** (2026-09-04); the format the encoder has to write back is collected in
-  [Format notes for the encoder](Format-Notes-for-Encode).
+- Compression with `-cD`, `-co`, `-cO`, `-cc`, the `s` command and self-extractor creation (`w32c`).
+  The decode phase ended with **v0.9.9-pre** (2026-09-04); the encode phase has `a -cn` (single and
+  `-pN`), `a -cf/-cF` and `a -cd` byte-exact under `-t1` (v0.10.0-pre, 2026-09-05). The format the
+  encoder writes back is collected in [Format notes for the encoder](Format-Notes-for-Encode).
 - `-m` and the IO-buffer switches are parsed but inert: this port does not implement the original's
   memory budgeting, so it prints the figure the archive implies and allocates what it needs.
 

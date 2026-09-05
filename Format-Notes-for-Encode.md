@@ -215,6 +215,48 @@ no checksum, no bytes. `-x` is matched (fnmatch, `*` crossing `/`) against the p
 does not exclude `sub/c.dat`. A stream that holds only ghosts writes its kind and codec records and no
 block at all (`a -cn -xa.txt x.nz a.txt` is a 27-byte archive). See quirk 53.
 
+The COMPRESSING codecs' reader (the stream object's slot-8 call, shared by lzpf and lzhd) does more: it
+keeps the ghost's size as the current entry's byte budget and fills it from the files that follow, so
+`unread(5000) b.bin(30000)` stores b.bin as DATA records of 5000 and 25 000 bytes (its table entry with
+the first); a second ghost met while filling adds nothing; when the budget is spent the boundary rule
+below runs with the file then open as "the file just read". The progress total drops the ghost when
+the open fails. Quirk 57, measured on 33 shapes.
+
+## Writing lzhd (-cd): what the port reproduces (milestone 4, 2026-09-05)
+
+`src/nz_lzhd_encoder.cpp` and `src/nz_lzhd_text.cpp`, with the original's function names. What took measuring:
+
+* **Pieces.** The reader hands the compressor at most 1 MB; at an entry boundary it stops when the file
+  just read is 16 KB (0x4000) or more, or the next non-empty entry is larger than 16 KB (42 combinations);
+  zero-length entries after a stop open the next piece, even alone (TABLE + metadata + an empty DATA
+  record); otherwise they join. Table entries = the entries the piece consumed, a file cut by the
+  boundary announced where it starts. Ghosts: the budget rule above.
+* **Chunks** of 32 KB, each `[hdr = (lit+1)*16 + flags][varint n-lit][N tokens as three columns lit/len/off,
+  each column [b0 = rlebytes*2 | arith][rle bits][count varint][arith or raw], then the bitstream]
+  [literals, arith or raw][text parameter byte if flags&8][block-RLE side data, varint 0x1001 + bytes,
+  if flags&2]`; a chunk is LZ when `lit + 0x10 + lit/128 < n`, else a literal chunk. Below 0x100 bytes a
+  chunk is always literal; an in-span chunk under 0x200 goes straight to LZ (no audio/image).
+* **Flags.** 4 = exe filter (MZ/ELF at the chunk start -> position 4, else the E8/E9 target metric);
+  2 = block-RLE (five windows of 0x7ff words from the next 16-byte boundary, threshold 10, then the
+  single-byte pass with threshold 1 into a 4 KB side buffer, taken when bits + out + max(0x80, n/2) < n);
+  8 = text (histogram detectors on n>>3, halves, n>>5 and n>>7 samples -> 0x88/0x40/0x20/1, then the
+  pipeline in the order CRLF, chess, line-RLE, dictionary, param14 -- the last only when the dictionary
+  applied -- accepted when the result is under 0x8040). Kind `0xf | (n+1)*16` = image (n > 0x1ff, model
+  profile 2/0x10/0x10 with LMS planes per channel and a shared fifth, rows reset per row); kind
+  `0xc | (n+1)*16` = audio (probe, then `estimate*4 > n*3` against the LZ estimate of FUN_0805f030;
+  profile 8/0x10/3: three LPC stages, the later ones on trial over min(per, 0x1000) samples, the LMS
+  inter-channel gate when neither channel's bit cost is under 3/7 of the other's, shifts 12/11; an
+  audio failure on a chunk over 0x1000 bytes zeroes the probe).
+* **The dictionary** is stored REVERSED: a word's bucket is its last two letters, its key the earlier
+  letters as 5-bit codes back to front, six per key, hashed `((key + 6 + (key >> 18)) ^ (key >> 7) + bucket)
+  & 0x3ff`; the tables are exactly the decoder's arrays (kCharDictBig/Mid/Ultrasmall and the bucket
+  ends). The detector's word-continuation table is filled by the transform's first run in the
+  process -- quirk 56. All-caps words lower with 0x20202000 on the first word; digit runs keep their
+  own separator.
+* **Window and memory.** `window = per < 0x8000 ? 0x10000 : bytefloat(enc(per))`, the codec record's
+  second byte `enc(window) - 1`; the `Compressor #k` figure is `0x210000 + window + finder (bmask*4 + 0x10)
+  + 0xe0080 * threads + 0x30000`, threads = min(-t, host).
+
 ## Writing lzpf (-cf/-cF): what the port reproduces (milestones 3a/3b, 2026-09-05)
 
 The rules are in the code (`src/nz_lzpf_encoder.cpp`, `src/nz_lzpf_audio_enc.cpp`) with the original's
