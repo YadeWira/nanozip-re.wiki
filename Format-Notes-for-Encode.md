@@ -257,6 +257,15 @@ the open fails. Quirk 57, measured on 33 shapes.
   second byte `enc(window) - 1`; the `Compressor #k` figure is `0x210000 + window + finder (bmask*4 + 0x10)
   + 0xe0080 * threads + 0x30000`, threads = min(-t, host).
 
+## The `-m` budget and the window (FUN_0804cec0, measured 2026-09-05 night)
+
+`window = bytefloat(min(input, reduced(budget)))`, both operands capped at 0xf0000000, and 64 KB when
+the result is below it; `bytefloat` rounds to the NEAREST representable value ((v + 0x8000) >> 16 units,
+then the 4-bit mantissa rounded half up). `reduced`: the budget for the store and `-cf`; `budget -
+64 MB` for `-cF` (0 below); `budget - budget/4 - budget/16` for `-cd`; `budget - budget/4 - budget/8 -
+budget/16 - budget/32` for `-cD`. The console's `memory: N MB` is the budget itself, half-up MB
+(`-m256k` prints 0). 100 archives (5 codecs x 20 budgets) identical.
+
 ## Writing lzhds (-cD): what differs from -cd (milestone 4c, 2026-09-05)
 
 `src/nz_lzhds_encoder.cpp` -- the "big object" FUN_08061760, mode 0 (its modes 1 and 2 are the
