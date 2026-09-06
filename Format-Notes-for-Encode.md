@@ -257,6 +257,44 @@ the open fails. Quirk 57, measured on 33 shapes.
   second byte `enc(window) - 1`; the `Compressor #k` figure is `0x210000 + window + finder (bmask*4 + 0x10)
   + 0xe0080 * threads + 0x30000`, threads = min(-t, host).
 
+## Writing lzhds (-cD): what differs from -cd (milestone 4c, 2026-09-05)
+
+`src/nz_lzhds_encoder.cpp` -- the "big object" FUN_08061760, mode 0 (its modes 1 and 2 are the
+optimum LZ codecs). Container, pieces, chunk kinds, filters, text pipeline, image path and the token
+columns are exactly -cd's; the differences:
+
+* **Match finder** (FUN_08061d00). Four rep offsets tried first (a 16-bit compare, then the word-wise
+  extension; the rep wins unless a new offset is longer by two); a 256-byte rolling hash (K =
+  0x104070b, table entries `(pos >> 8) | (hash & 0xffc00000)` stored at 256-multiples) for long
+  matches; below 8 bytes a hash chain keyed by `((v >> 19) ^ v) & hmask`, walked with an adaptive
+  budget (`depth`, kept across chunks: +1 per search below 64, +(gain/4) capped at 1024 on an
+  improvement, -1/4 on a tag mismatch, halved when a candidate's first word differs). The hash
+  RESTARTS at zero every chunk (`local_38 = 0` before the 256-byte sum); the object's slot is copied
+  in and back but never read. Minimum length 4 (+1 while the last predictor run was over 399 bytes,
+  +1 per distance class over 0x3ff/0x3fff/0x7fffff and over 0x40000/0x100000). After a match the
+  chain gets the matched positions sparsely (one every 24 bytes over 63, every 525 over 1023).
+  Candidates inside `[pos, end)` -- stale entries from a previous lap -- are refused. A candidate
+  ending at the window's last bytes still compares byte 4 (a do-while), reading the zero slack.
+* **Literals**: per-context (previous byte) MTF rank codes over 32 slots with a presence bitmap; a
+  symbol not in the window walks `code = rank[code]` until a code >= 0x20 comes out and is inserted
+  at slot 16 (the decoder mirrors the walk). A distance-selection model (16 candidate distances,
+  128-row history of per-distance residual costs, re-picked every 7 literals) switches to
+  **predictor runs**: the byte is coded as `residual_code[byte - byte[pos - d]]` (order < 5 adds a
+  4-tap sign-LMS correction); runs under 200 bytes are abandoned and their raw codes restored from a
+  256-entry ring; committed runs write three Exp-Golomb values (raw count since the last run, length
+  - 200, distance - 1) into the side field, and the chunk ends with the trailing raw count. The
+  cost tables (DAT_081b4020/4120) fold the magnitude and DOUBLE the folded value past 0x70.
+* **The side field**: `[len byte][bytes]` right after the token bitstream, from an MSB-first writer
+  of big-endian 32-bit words with 255 bytes of room.
+* A chunk stored as raw bytes (over 255 bytes) re-initialises the 256 MTF contexts (vtable slot 4),
+  matching the decoder's pure-literal reset.
+* **Audio**: profile 0x20/0x10/3 -- planes 0 and 1 are order 32, run through the decoder's
+  LpcBigPredictor core forward (residual first, then the same adaptation).
+* **Routing**: outside an audio span the audio decision is only taken for chunks over 0x1ff bytes
+  (it sits inside the image block's else); smaller chunks go to the LZ path. Same in -cd.
+* **Memory line**: `0x210000 + window + 0x140040 + (hmask + cmask + 2)*4 + 0xe0080*threads +
+  lrtable*4 + 0x30000` -- "nz_lzhds [4 MB]" for a 64 KB window.
+
 ## Writing lzpf (-cf/-cF): what the port reproduces (milestones 3a/3b, 2026-09-05)
 
 The rules are in the code (`src/nz_lzpf_encoder.cpp`, `src/nz_lzpf_audio_enc.cpp`) with the original's
