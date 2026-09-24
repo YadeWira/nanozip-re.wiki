@@ -303,14 +303,21 @@ investigating them.
 
 ## Decode fixes the encoder found
 
-Writing the compressor meant reading the original's encoder, and twice that showed a decode rule no
-failing file had:
+Writing the compressor meant reading the original's encoder, and three times that showed a decode rule
+no failing file had:
 
 * **The image model's reset rule differs per codec family** (v0.10.0-pre): lzpf resets it on LZ and
   literal blocks only, `-cd`/`-cD` on every non-image chunk. All seven codecs now follow the original.
 * **The `dece` filter's run base is masked to 23 bits** (v0.13.0-pre), as the compressor does, so a run
   of consecutive exe-filtered blocks past 8 MB of output no longer drifts out of step. Found by reading
   the compressor, not by a failing file.
+* **A stored LZ block goes into the ring through the engine's store, not the window feed**
+  (v0.17.3-pre, 54d6edd): 32 KB pieces from the current cursor, where the feed, given a block longer than
+  the ring, kept the last `capacity` bytes and parked the cursor at `capacity`. It showed when the new stored-block writer's read-back
+  refused a block the original had written the same way; the original's own archive then failed in the
+  released decoder too (a 578 206-byte stored block in a 64 KB ring). No earlier fixture could show it:
+  their stored blocks were whole `-m4m` blocks (1 114 112 bytes, 17 x 64 KB) entered at the ring's end,
+  where both ways end at the same place.
 
 ## Archives and entries over 4 GB (v0.12.1-pre to v0.14.2-pre)
 

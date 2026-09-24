@@ -32,13 +32,14 @@ quirk 77, and the damaged parallel-container suite (317d423).*
 | `-cF` | `nz_lzpf_large` | native, variant B of the same engine (8-tap LPC, 24-bit hash); a single container streams to disk like `-cf`, under the same conditions, since 5be60d5 | byte-identical, the same paths as `-cf` (v0.10.0-pre); images 45/45 |
 | `-cd` | `nz_lzhd` | native: token LZ, block RLE, exe filter, the text pipeline, the CM and prefilter sub-chunks, the per-archive ring | byte-identical: plain data, the exe and block-RLE filters, the text pipeline (dictionary, chess, line-RLE, CRLF), the audio and image models (v0.10.0-pre); images 45/45 |
 | `-cD` | `nz_lzhds` | native, the order-32 literal model of the same front end | byte-identical (v0.11.0-pre): its own match finder and literal coder, order-32 audio predictors; images 45/45 |
-| `-co` | `nz_optimum1` | native: the LZ core, BWT with its entropy layer, params 14/15, the text transforms, `dece`, audio and image blocks | every block kind except the stored LZ form; audio and image blocks since v0.16.0-pre. Images 44/45, mixed files 125/127. Multi-file archives in which a file spans two blocks and another follows: readable and byte-identical since v0.17.0-pre (e7c8973); v0.15.2-pre to v0.16.0-pre could write them unreadable (4/40 of `multifile_sizes` on v0.16.0-pre). Parallel containers, single- or multi-file (`a` of 8 MB or more on a machine with more than one thread, or any explicit `-pN` above 1, `-t1` included): unreadable by either program from v0.15.1-pre (`-cc` from v0.15.0-pre) to v0.17.0-pre, because the last worker's header was one byte short (two for `-cc`; quirk 77); fixed in v0.17.1-pre (10d902c), `tests/encode/parallel_readback.sh` 16/16, v0.17.0-pre 6/16 |
-| `-cO` | `nz_optimum2` | native, the second LZ/CM core with its own mixer | since v0.15.0-pre, the same block kinds as `-co`. Images 43/45, mixed files 126/127. Multi-file and parallel containers: as `-co` |
+| `-co` | `nz_optimum1` | native: the LZ core, BWT with its entropy layer, params 14/15, the text transforms, `dece`, audio and image blocks | every block kind: audio and image blocks since v0.16.0-pre, the stored LZ form since v0.17.3-pre (177b47a). Images 44/45, mixed files 126/127. Multi-file archives in which a file spans two blocks and another follows: readable and byte-identical since v0.17.0-pre (e7c8973); v0.15.2-pre to v0.16.0-pre could write them unreadable (4/40 of `multifile_sizes` on v0.16.0-pre). Parallel containers, single- or multi-file (`a` of 8 MB or more on a machine with more than one thread, or any explicit `-pN` above 1, `-t1` included): unreadable by either program from v0.15.1-pre (`-cc` from v0.15.0-pre) to v0.17.0-pre, because the last worker's header was one byte short (two for `-cc`; quirk 77); fixed in v0.17.1-pre (10d902c), `tests/encode/parallel_readback.sh` 16/16, v0.17.0-pre 6/16 |
+| `-cO` | `nz_optimum2` | native, the second LZ/CM core with its own mixer | since v0.15.0-pre; the same block kinds as `-co` (audio and image since v0.16.0-pre, the stored LZ form since v0.17.3-pre through the same code, although no input tried has made the original store a `-cO` LZ block, so that form is untested against it). Images 43/45, mixed files 126/127. Multi-file and parallel containers: as `-co` |
 | `-cc` | `nz_cm` | native, the context-mixing engine with its two table exponents. Before 1b1e8d4 (v0.17.1-pre) CM_Init chose its first hash slot before clearing its table, so a second CM object in one process could start from the previous one's leftovers: `t -t1` refused the original's valid `-cc -p12` archive (code 101) | since v0.15.0-pre. Images 45/45, mixed files 126/127. Multi-file: as `-co`. Parallel containers are readable only since v0.17.1-pre: from v0.15.0-pre to v0.17.0-pre, `a` of 8 MB or more with more than one thread, or any explicit `-pN` above 1 at any size and any `-t`, wrote an archive neither program reads (10d902c), and `a -cc -t1 -p16` of 20 MB wrote an unreadable stream (the CM_Init slot, 1b1e8d4). Since 10d902c `-cc` keeps one compressor outside the media rule, as the original does |
 
 "Images" is the 45-file BMP/TGA/TIFF/PNM corpus: measured 2026-09-22 for `-cd`, `-cf`, `-co`, `-cO` and
 `-cc`, and in the v0.16.0-pre table (2026-09-21) for `-cn`, `-cF` and `-cD`. "Mixed files" is the 127-file
-real corpus, measured 2026-09-22.
+real corpus, measured 2026-09-23 at v0.17.3-pre (`-co` gained `PowerPacker.pp`; the other counts are
+unchanged from 2026-09-22).
 
 ## Encode against the original, measured
 
@@ -71,7 +72,7 @@ On real files (– means not measured in that run):
 | input | `-cn` | `-cf` | `-cF` | `-cd` | `-cD` | `-co` | `-cO` | `-cc` | measured |
 |---|---|---|---|---|---|---|---|---|---|
 | 45 BMP/TGA/TIFF/PNM images | 45 | 45 | 45 | 45 | 45 | 44 | 43 | 45 | 2026-09-22; `-cn`/`-cF`/`-cD` at v0.16.0-pre |
-| 127 mixed real files | – | – | – | – | – | 125 | 126 | 126 | 2026-09-22 |
+| 127 mixed real files | – | – | – | – | – | 126 | 126 | 126 | 2026-09-23 (`-co` 125 on 2026-09-22: `PowerPacker.pp` needed the stored LZ form) |
 | 294 corpus files, `-m4m` | – | – | – | – | – | 292 | 292 | 294 | v0.15.2-pre, 2026-09-15 |
 | 45 groups of four consecutive corpus files | 45 | 45 | 45 | 44 | 44 | 45 | 44 | 45 | v0.15.1-pre (lzpf, lzhd); v0.15.2-pre (optimum, cm) |
 | 16 MB fixture of 60 real files | same | same | same | same | same | last block differs | last block differs | same | 2026-09-22 |
@@ -250,13 +251,19 @@ starts at `~0` (the chain stays zeroed, which is harmless once no head points in
 probe-budget trajectory matches the original's for 2153 consecutive evaluations instead of 2.
 Corpus-neutral: images 44/43/45 under `-co`/`-cO`/`-cc`, mixed files 125/126/126, oracle 135/135.
 
-**The stored form of an LZ block** (`-co` family). Not written, and not on purpose: real inputs need
-it. A 12 MB folder of 21 corpus files and an 8 MB slice of real data are declined under `-co`
-(2026-09-23; `-cO` and `-cc` write them). With `-co` being the default, a plain `a` of such a folder
-prints `This compressor cannot yet write this input; no archive was created.`. Since v0.17.1-pre
-(0166073), an existing archive of the same name is left as it was. The day before, 3 MB of random
-data, 8 packed real executables and an E8-seeded adversary had not reached it, because the exe filter
-makes them compressible. Still open at v0.17.1-pre.
+**The stored form of an LZ block** (`-co` family). Written since v0.17.3-pre (177b47a); up to
+v0.17.2-pre `-co` declined the inputs that need it (a 12 MB folder of 21 corpus files, an 8 MB slice of
+real data, `PowerPacker.pp`) with `This compressor cannot yet write this input`. When the engine's
+encode gives nothing back, the block driver `FUN_0808da10` writes the LZ input raw and calls the
+engine's vtable +0x1c, `FUN_08073be0` (`-cO`: `FUN_080885a0`): a cold start of the model and nothing
+else. The folder (`a -co -t1 -m4m`) is now written and read back by the original. It comes out 21 bytes
+shorter than the original's (5 with `-cO`, which stores no block there), the difference starting in one
+later BWT block's param14 output, 191 665 bytes here against 191 678 (quirk 72, above); `PowerPacker.pp` and a two-file fixture (`tests/encode/stored_lz_block.sh`) are
+byte-identical. The same work fixed the decoder: up to v0.17.2-pre it put a stored block into the ring
+through the window feed, not the engine's 32 KB-chunk store, and failed (`Error decoding (code 100)`) on
+an original archive where the two leave the ring in different places and an LZ block follows
+(`co_stlz2` in the release package; see
+[Format notes](Format-Notes-for-Encode#a-stored-lz-block-cold-starts-the--co-co-model-measured-2026-09-04)).
 
 ## Absent on purpose
 

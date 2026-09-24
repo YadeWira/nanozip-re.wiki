@@ -20,7 +20,7 @@ the same files with the same switches, both sides under `-t1`.
 | `-cf` / `-cF` | v0.10.0-pre | 45/45 images each (v0.16.0-pre); `-cf` 45/45 again on 2026-09-22 | none known |
 | `-cd` | v0.10.0-pre | 45/45 images (2026-09-22) | one of 45 four-file groups differed at v0.15.1-pre (not re-measured since); the text pipeline differed on two text-transform oracle inputs on 2026-09-09 (8582 bytes against 8579, 174 against 171; c2e10e9), not re-checked since |
 | `-cD` | v0.11.0-pre | 45/45 images (v0.16.0-pre) | one of 45 four-file groups differed at v0.15.1-pre (not re-measured since) |
-| `-co` | v0.12.0-pre; at the default budget since v0.14.0-pre | 44/45 images and 125/127 mixed files (2026-09-22); 292/294 corpus files at `-m4m` (2026-09-15) | `i19_lighthouse_rgb48.ppm` and `150_menu.tbk_` (quirk 72), `081_AWSOFTWA.PLA_` (quirk 75); two of the 127 mixed files, not named by the 2026-09-22 run |
+| `-co` | v0.12.0-pre; at the default budget since v0.14.0-pre | 44/45 images (2026-09-22) and 126/127 mixed files (2026-09-23; 125 on 2026-09-22, when `PowerPacker.pp` needed the stored LZ form); 292/294 corpus files at `-m4m` (2026-09-15) | `i19_lighthouse_rgb48.ppm` and `150_menu.tbk_` (quirk 72), `081_AWSOFTWA.PLA_` (quirk 75); one of the 127 mixed files, not named |
 | `-cO` | v0.15.0-pre | 43/45 images and 126/127 mixed files (2026-09-22); 292/294 at `-m4m` (2026-09-15) | `i19_lighthouse_rgb48.ppm` and `150_menu.tbk_` (quirk 72), `081_AWSOFTWA.PLA_` (quirk 75), `i36_fax2d.tif`; one of the 127 mixed files, not named by the 2026-09-22 run |
 | `-cc` | v0.15.0-pre | 45/45 images and 126/127 mixed files (2026-09-22); 294/294 at `-m4m` (2026-09-15) | one of the 127 mixed files, not named by the 2026-09-22 run |
 
@@ -51,8 +51,10 @@ at v0.15.2-pre. Neither has been re-measured since the finder-tree fix (e250b2c)
   by the ORIGINAL binary and matches the source. The one exception is a file whose name contains `[1]`, which
   the original cannot extract from its own archive either: it reads the brackets as a glob character class.
 * **`s` and `w32c`** are implemented (fb4f455, 2026-09-13): see [Self-extractors](#self-extractors).
-* **Every `-co`/`-cO` LZ and BWT block is proved readable before it is committed** (see
-  [What this port writes today](#what-this-port-writes-today)).
+* **Every coded `-co`/`-cO` LZ and BWT block is proved readable before it is committed** (see
+  [What this port writes today](#what-this-port-writes-today)); a stored block is copied raw.
+* **The stored LZ block form** (`-co`/`-cO`) is written since v0.17.3-pre (177b47a); see
+  [A stored LZ block cold-starts the -co/-cO model](#a-stored-lz-block-cold-starts-the--co-co-model-measured-2026-09-04).
 
 Not reproduced, and why:
 
@@ -76,8 +78,6 @@ Not reproduced, and why:
   original's does not (lengths 17 to 41, sources inside the BWT block between two LZ blocks), so the port
   emits one 41-byte match where the original emits 4 + 37 bytes. Which of the port's feeds indexes those
   positions is still open.
-* **The stored LZ block form** is not written; see
-  [A stored LZ block cold-starts the -co/-cO model](#a-stored-lz-block-cold-starts-the--co-co-model-measured-2026-09-04).
 * **Quirk 70** is deliberately not reproduced: the original's BWT bucket-coder ENCODER walks to a different
   rank than its DECODER does, and a faithful copy of the encoder writes streams the original cannot read.
 
@@ -304,19 +304,42 @@ including across intervening BWT blocks (`decr_param=0`) -- streams with `LZ BWT
 with the model carried over. A **stored LZ block** (`decr_param=1, param6=0`: the payload is the
 output, no size18) is the exception: after it the model starts cold, so the next LZ block of the
 stream is decoded from the initial tables, not from what the previous LZ block adapted. A stored
-BWT-kind block (`decr_param=0, param6=0`) does not reset anything. The window (ring) is fed by every
-block kind and never reset. Measured on a 130 MB `.cab` as `-co -p16` where exactly one worker
-stream had `ST LZ ST BWT BWT BWT LZ LZ`; fixture `co_stlz.nz` (`LZ ST LZ`) in the verification
-package. An encoder that stores a block must therefore reset its own model at that point, or its
-next LZ block will not decode.
+BWT-kind block (`decr_param=0, param6=0`) does not reset anything. Measured on a 130 MB `.cab` as
+`-co -p16` where exactly one worker stream had `ST LZ ST BWT BWT BWT LZ LZ`; fixture `co_stlz.nz`
+(`LZ ST LZ`) in the verification package. An encoder that stores a block must therefore reset its own
+model at that point, or its next LZ block will not decode.
 
-The port does not write this form. Real inputs do need it: on 2026-09-23 a 12 MB folder of 21 corpus
-files and an 8 MB slice of real data were declined under `-co` (`-cO` and `-cc` write them), although the
-day before 3 MB of random data, eight packed real executables and an E8-seeded adversary had all come out
-byte-identical to the original's archives, because the exe filter makes them compressible. An
-incompressible block becomes a stored BWT-kind block instead (quirk 69). When a stored LZ block is called
-for, the input is declined as in [What this port writes today](#what-this-port-writes-today)
-(`This compressor cannot yet write this input`, nothing is written), never written wrong.
+**The window** takes every block kind and is never reset, but a stored LZ block does not go in through
+the window feed (`FUN_080bcc10`, which the BWT blocks use). The engine's own store, `FUN_0809e4e0`
+(`-cO`: `FUN_080a5c70`, which also clears the LZP table on a wrap), copies it the way DecodeBlock
+writes: 32 KB pieces behind the headroom check, where a piece that does not fit before the ring's end
+wraps the cursor to 0 and abandons the tail, and the first wrap raises the scroll flag, which stays up.
+The feed has four cases of its own; given a block longer than the ring it keeps only the last
+`capacity` bytes, leaves the cursor at `capacity` and lowers the flag. The two agree when the block is
+written in place, or when the pieces happen to end where the feed leaves the cursor -- as they do for
+`co_stlz.nz`, whose stored block is 1 114 112 bytes (17 x 64 KB, the `-m4m` block) entered at the
+ring's end. Up to v0.17.2-pre the port used the feed and failed on the original's archives where they
+do not agree: a 12 MB folder of 21 corpus files (a 578 206-byte stored block entered at 65 536 in a
+64 KB ring, left by the store at 53 918) and `co_stlz2.nz` in the package (two of those files, one
+578 205-byte stored block). Evidence: the ring descriptor is `{cap, base, pos, +0xc, flags}`, and +0xc
+is written only by the feed's helper `FUN_080bd480`; GDB on the original shows +0xc unchanged across
+the stored block while +8 walks 0, 32768, 65536, 0, ...
+
+**The writer** (v0.17.3-pre, 177b47a). The block driver `FUN_0808da10` calls the engine's encode
+(vtable +0x24); when that gives nothing back it writes the LZ input raw -- `put32(m)`, the bytes,
+`decr_param 1`, `param6 0`, no size18, and one stage check fewer than a coded block, since the payload is
+the LZ input -- and calls vtable +0x1c. That slot is `FUN_08073be0`, a jump to the ring-side model reset
+`FUN_080bcd10` (`-cO`: `FUN_080885a0`, a jump to its own model reset `FUN_080b9290`): the model starts cold, and the match finder, the long-range
+index and the reset flag at codec+0x3f738 stay as the failed attempt left them. The full reset,
+`FUN_0806f4d0` at +0x18 (which also zeroes the finder's hash head and 1 MB cache and the long-range index,
+and raises the flag), runs once per engine, at set-up: read the vtable live before trusting a slot number,
+because treating +0x1c as the full reset made the next LZ block differ from the original's. The flag,
+which makes a BWT block skip param15, therefore starts raised and is cleared by the first feed or encode
+(`FUN_080737e0` clears it after every parse). Stored LZ blocks are rare: 44 single corpus files at `-m4m`, all
+of them archives (30 from `archive/`, 14 `.cab`/`.zip`), produced none under `-co` or `-cO`. The known cases
+are all `-co`: a multi-file folder, `PowerPacker.pp` and slices of a `.cab`. No `-cO` stored LZ block has
+turned up, so the `-cO` side (`FUN_080a5c70`, `FUN_080885a0`) is transcribed but not yet checked against the
+original. Random data gets a stored BWT-kind block instead (quirk 69).
 
 ## Writing a store container (measured 2026-09-05, milestone 1 of the encode phase, 8b0af78)
 
@@ -664,8 +687,9 @@ decoder's `NzCmFeedByte` leaves it.
   pre-post-filter bytes, which can reach into earlier blocks), not in a flat copy of the stream: the pass only READS the
   long-range index the window feed writes (`tag | (pos >> 8)` at every 256-aligned position of each fed
   span) and codes `fe f0`, the one's complement of the source as 4 big-endian bytes, and `len - 8` through
-  param14's length coder. It is skipped right after a model reset (a flag at `codec+0x3f738` that the reset
-  sets and the window feed clears), and it reads 256 bytes past the block (quirk 75).
+  param14's length coder. It is skipped while a flag at `codec+0x3f738` is up: the engine's set-up reset
+  (`FUN_0806f4d0`) raises it once, and the first feed or LZ encode clears it, so only a BWT block that opens
+  the stream skips it (the reset after a stored block leaves it alone), and it reads 256 bytes past the block (quirk 75).
 
 **BWT blocks.** The forward BWT is a rotation sort whose output and primary index equal the original's.
 Where two rotations are EQUAL (a block that is a whole number of copies of a shorter one) suffix order and

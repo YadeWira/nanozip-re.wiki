@@ -23,16 +23,22 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-09-23, v0.17.2-pre, commit 1cf95a1)
+## Where it stands (2026-09-23, v0.17.3-pre, commit 177b47a)
 
-The latest release is **v0.17.2-pre** (2026-09-23), tagged at 1cf95a1; v0.17.1-pre (0728ff3) and
-v0.17.0-pre (5be60d5) were published earlier the same day. Every release so far is a pre-release, and stays one until the encoder is complete.
+The latest release is **v0.17.3-pre** (2026-09-23), tagged at 177b47a; v0.17.2-pre (1cf95a1),
+v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published earlier the same day. Every release so far is a pre-release, and stays one until the encoder is complete.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
-  the release verification package 243/243 on each of the four v0.17.2-pre binaries, the two Windows ones
-  on a real Windows 10 machine; ASan + UBSan fuzzing over 2242 corrupt and non-archive inputs, 0 sanitizer
-  findings, 0 timeouts, 0 signals, 31 ending in the reproduced `Internal error` exit (2026-09-23).
+  the release verification package 245/245 on each of the four v0.17.3-pre binaries, the two Windows ones
+  on a real Windows 10 machine; ASan + UBSan fuzzing over 2268 corrupt and non-archive inputs, 0 sanitizer
+  findings, 0 timeouts, 0 signals, 35 ending in the reproduced `Internal error` exit (2026-09-23).
+  Up to v0.17.2-pre, a `-co` archive of the original's in which a stored LZ block reaches the end of the
+  window's ring (a small `-m`, or an input past the window) could fail at the next LZ block with code 100:
+  the original copies a stored block into the ring in 32 KB pieces, the port used the window feed, and
+  the two leave the ring in different places unless the pieces happen to end where the feed does (the
+  whole `-m4m` blocks tested before did).
+  Fixed in v0.17.3-pre (54d6edd); the package carries such an archive.
 - **Extraction.** Since v0.17.0-pre each output file is closed as soon as it is complete, and files are
   created in entry order. Before, on every path that streams to disk (all `-co`/`-cO`/`-cc` single
   containers and all parallel containers), an archive of more than about a thousand files on Linux, or
@@ -59,19 +65,22 @@ v0.17.0-pre (5be60d5) were published earlier the same day. Every release so far 
   `nz-re t archive.nz` tells, and the fixed build cannot read them either. Without an explicit `-pN`,
   `-t1` and inputs under 8 MB were not affected; `-cn`/`-cf`/`-cF`/`-cd`/`-cD` never were.
   `tests/encode/parallel_readback.sh` 16/16 (v0.17.0-pre: 6/16).
-- **Encode on real files** (2026-09-22), byte-identical to the original under `-t1`: 45 BMP/TGA/TIFF/PNM
+- **Encode on real files** (2026-09-23), byte-identical to the original under `-t1`: 45 BMP/TGA/TIFF/PNM
   images, `-co` 44/45, `-cO` 43/45, `-cc` 45/45, `-cd` 45/45, `-cf` 45/45; 127 mixed real files, `-co`
-  125/127, `-cO` 126/127, `-cc` 126/127. The original extracts every archive written for those two
+  126/127, `-cO` 126/127, `-cc` 126/127. The original extracts every archive written for those two
   corpora back to the source bytes. The one exception is a file whose name contains `[1]`: the original
   cannot extract it from its own archive either, because it reads the brackets as a glob character class.
 - **Not done.** Compression is single-threaded at every `-t`: the original's own output cannot be
   reproduced above one thread ([quirk 58](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)).
   Three of the traced `-co`/`-cO` differences come from quirk 72, how the original's compressor reuses
   scratch memory between passes; `i36_fax2d.tif` under `-cO` and `081_AWSOFTWA.PLA_` (quirk 75) have other
-  causes, and the rest are not traced. The ones checked read back correctly. The `-co` stored LZ block form
-  is not written, so `-co` declines some real inputs (a 12 MB folder of 21 corpus files and an 8 MB slice of
-  real data, 2026-09-23; `-cO` and `-cc` write them); nothing is written then, and since v0.17.1-pre an
-  existing archive of that name is left as it was (before, a decline deleted it). Fixed in v0.17.2-pre:
+  causes, and the rest are not traced. The ones checked read back correctly. Since v0.17.3-pre `-co`
+  writes the stored LZ block form, the raw block the original falls back to when its LZ engine cannot
+  shrink one; before, `-co` declined the inputs that need it (a 12 MB folder of 21 corpus files, an 8 MB
+  slice of real data, `PowerPacker.pp`, which is now byte-identical). A decline writes nothing, and since
+  v0.17.1-pre an existing archive of that name is left as it was. Found on the way: with `a -co -t1 -m4m -r`
+  (or `-cO`) the original wrote an archive of that folder its own `t` rejects; at the default `-m` it is
+  readable (quirk 78). Fixed in v0.17.2-pre:
   `a` asks before overwriting an archive, as the original does (quirk 3); `-co`/`-cO` archives with a
   window of 2 GiB or more decode (the ring was indexed with a signed 32-bit value; checked on a 2.4 GB
   archive the Win64 original wrote with `-co -t1 -m8g`); `Out of memory!` comes where the original prints

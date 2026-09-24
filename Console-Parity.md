@@ -308,13 +308,12 @@ second name or figure appearing when a run straddles a whole second (the last bu
 * **`memory: N MB`** follows `-m` since v0.11.0-pre, as the window does.
 * **A block this port cannot write** is declined with `This compressor cannot yet write this input; no
   archive was created.`, and no partial archive is left behind (v0.13.0-pre; before, the prologue stayed
-  and reading it said `Data corrupted while reading headers!`). Every `-co`/`-cO` LZ and BWT block is
-  decoded back and compared before it is committed; the original does no such check, so it has no such
+  and reading it said `Data corrupted while reading headers!`). Every coded `-co`/`-cO` LZ and BWT block is
+  decoded back and compared before it is committed (a stored block is copied raw); the original does no such check, so it has no such
   message. The 294-file
-  corpus had 0 declines at v0.15.2-pre. As of 2026-09-19 one file of the 127-file mixed corpus
-  (`PowerPacker.pp`) declined cleanly under `-co`; no later source says whether it still does. On
-  2026-09-23 a 12 MB folder of 21 corpus files and an 8 MB slice of real data were declined under `-co`,
-  for want of the stored LZ block form (`-cO` and `-cc` write them; see
+  corpus had 0 declines at v0.15.2-pre. Up to v0.17.2-pre `-co` declined the inputs that need the stored LZ block form
+  (`PowerPacker.pp` of the 127-file mixed corpus, a 12 MB folder of 21 corpus files, an 8 MB slice of
+  real data); v0.17.3-pre writes it (see
   [Component Status](Component-Status#where-the-encoders-output-still-differs)). Since v0.17.1-pre
   (0166073) a decline leaves an existing archive of the same name as it was.
 * **The footer's elapsed time** is built the original's way, by hand from milliseconds (quirk 73). Until
