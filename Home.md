@@ -23,14 +23,14 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-09-23, v0.17.1-pre, commit 0728ff3)
+## Where it stands (2026-09-23, v0.17.2-pre, commit 1cf95a1)
 
-The latest release is **v0.17.1-pre** (2026-09-23), tagged at 0728ff3; v0.17.0-pre (5be60d5) was published
-earlier the same day. Every release so far is a pre-release, and stays one until the encoder is complete.
+The latest release is **v0.17.2-pre** (2026-09-23), tagged at 1cf95a1; v0.17.1-pre (0728ff3) and
+v0.17.0-pre (5be60d5) were published earlier the same day. Every release so far is a pre-release, and stays one until the encoder is complete.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
-  the release verification package 243/243 on each of the four v0.17.1-pre binaries, the two Windows ones
+  the release verification package 243/243 on each of the four v0.17.2-pre binaries, the two Windows ones
   on a real Windows 10 machine; ASan + UBSan fuzzing over 2242 corrupt and non-archive inputs, 0 sanitizer
   findings, 0 timeouts, 0 signals, 31 ending in the reproduced `Internal error` exit (2026-09-23).
 - **Extraction.** Since v0.17.0-pre each output file is closed as soon as it is complete, and files are
@@ -71,12 +71,12 @@ earlier the same day. Every release so far is a pre-release, and stays one until
   causes, and the rest are not traced. The ones checked read back correctly. The `-co` stored LZ block form
   is not written, so `-co` declines some real inputs (a 12 MB folder of 21 corpus files and an 8 MB slice of
   real data, 2026-09-23; `-cO` and `-cc` write them); nothing is written then, and since v0.17.1-pre an
-  existing archive of that name is left as it was (before, a decline deleted it). `a` does not ask before
-  overwriting an archive, where the original does (quirk 3). The `-co`/`-cO` decoder crashes on a window of
-  2 GiB or more, which it indexes with a signed 32-bit value (measured: `t` of a `-co` archive with a
-  3.75 GiB window, 2026-09-23), and `Out of memory!` is not printed everywhere the original prints it, nor
-  with the original's status 255. The `-co`/`-cO` `[N MB]` memory line is a fixed 18/34 MB (the original's
-  depends on `-m`: 37/53 MB at `-m64m`).
+  existing archive of that name is left as it was (before, a decline deleted it). Fixed in v0.17.2-pre:
+  `a` asks before overwriting an archive, as the original does (quirk 3); `-co`/`-cO` archives with a
+  window of 2 GiB or more decode (the ring was indexed with a signed 32-bit value; checked on a 2.4 GB
+  archive the Win64 original wrote with `-co -t1 -m8g`); `Out of memory!` comes where the original prints
+  it, with status 255; the `-co`/`-cO` `[N MB]` line follows the original's formula; and
+  `Warning: only N MB free!` is printed when the budget exceeds free memory.
   Single-threaded, the port compresses slower than the original on every method (1.29x to 1.85x). It
   decompresses level with it on `-cn` (1.02x) and `-cF` (0.99x) and slower on the rest (1.08x to 1.59x):
   128 MB of real files, `-t1`, best of 2, v0.17.0-pre, 2026-09-23; see [Performance](Performance). It also

@@ -17,7 +17,7 @@ separately, by the encode oracle: see [The console of `a`](#the-console-of-a).
 Measured behaviour that was not obvious: the exit status is **always 0**, even for a corrupt archive, except the fatal `Internal error: <id>!` path, which exits 255 (quirk 39)
 (reproduced; `NZ_SAFE=1` or `NZ_STRICT_EXIT=1` make damaged content return 2, see below); `.nz` is appended to the archive name unless it ends in `.nz` or `.exe`; a
 self-extracting `.exe` opens by seeking past the PE image; the `[N MB]` figure on the compressor
-line of a decode is the codec's memory-usage method transcribed (window and table sizes, to the byte; on `a`, `-co`/`-cO` still print a fixed 18/34 MB at v0.17.1-pre, right only for a budget of 16 MB or less); a
+line of a decode is the codec's memory-usage method transcribed (window and table sizes, to the byte; on `a` too since v0.17.2-pre, where `-co`/`-cO` follow the original's FUN_0808d4d0, 76/76 against the Linux 32-bit original; until then they printed a fixed 18/34 MB, right only for a budget of 16 MB or less); a
 checksum mismatch prints `[stored computed]` and continues; a failed decode is `Archive corrupted.
 Error decoding (code 100)`, or 25600 when the archive is cut short. On a damaged archive the original
 writes whatever it decoded: it flushes its output per codec block (per 1 MB stream for `-cd`/`-cD`, per

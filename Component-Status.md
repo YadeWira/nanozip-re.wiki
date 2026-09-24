@@ -337,10 +337,11 @@ Decode: three, all deliberate, all marked `[pending]` in the quirks catalogue wi
 hostile path is not written outside the extraction directory (quirk 29), an archive of only empty files
 does not segfault (28), and a closed stdin does not spin the overwrite prompt forever (3).
 
-Encode: two deliberate ones, and one not done yet. `a` over an existing archive does not ask before
-overwriting, where the original does (quirk 3, `[pending: the question itself]`); since v0.17.1-pre
-(0166073) it writes the new archive beside the old one and renames it over it once complete, so a
-decline leaves the old archive as it was. The BWT bucket coder's rank walk is not reproduced,
+Encode: two deliberate ones. Since v0.17.2-pre (a666867) `a` over an existing archive asks the
+original's `Overwrite <archive> (Yes/No/Always)?`, byte-identical through a pty
+(`tests/parity/pty_prompt_add.py` 11/12: end of input counts as No, where the original asks forever);
+since v0.17.1-pre (0166073) it writes the new archive beside the old one and renames it over it once
+complete, so a decline leaves the old archive as it was. The BWT bucket coder's rank walk is not reproduced,
 deliberately (quirk 70): the original's encoder and decoder walk to different ranks, and reproducing the encoder's walk faithfully
 produces streams the original's own decoder cannot read, so this port codes the rank the decoder will
 pick. And the scratch-memory reuse of quirk 72 is not reproduced (above).
@@ -370,7 +371,7 @@ Catalogue housekeeping, as of 0728ff3 (v0.17.1-pre, 77 rows; quirk 76 added in e
 317d423): the original's `[...]` filename glob, reproduced since bb7e6b1, has no row yet. One verdict
 cell predates a later commit: 16 (the `IO-out` clause is printed on decode since af626f8). 317d423
 rewrote the verdicts of 3, 24, 37 and 67: 24 and 37 are measured and reproduced; 67 is not reproduced,
-because the port's table starts empty; 3 records that `a` over an existing archive does not ask.
+because the port's table starts empty; 3 recorded that `a` over an existing archive did not ask; since v0.17.2-pre it asks (1cf95a1 rewrote 1, 3 and 39).
 
 ## Method notes worth keeping
 
