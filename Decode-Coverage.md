@@ -303,8 +303,8 @@ investigating them.
 
 ## Decode fixes the encoder found
 
-Writing the compressor meant reading the original's encoder, and three times that showed a decode rule
-no failing file had:
+Writing the compressor meant reading the original's encoder, and reading back what this port writes: five
+times that showed a decode rule or a decode defect no failing file had:
 
 * **The image model's reset rule differs per codec family** (v0.10.0-pre): lzpf resets it on LZ and
   literal blocks only, `-cd`/`-cD` on every non-image chunk. All seven codecs now follow the original.
@@ -318,6 +318,15 @@ no failing file had:
   released decoder too (a 578 206-byte stored block in a 64 KB ring). No earlier fixture could show it:
   their stored blocks were whole `-m4m` blocks (1 114 112 bytes, 17 x 64 KB) entered at the ring's end,
   where both ways end at the same place.
+* **An archive of no files** (v0.17.4-pre, f9483b9): every input excluded or unreadable leaves a
+  prologue and one stream header per worker, and no table or data record. The original reads it as
+  `Decompressed 0 bytes` / `Total of 0 files, 0 bytes.`; this port refused it. Found by the self-check,
+  which would have deleted such an archive.
+* **The `-cD` bit reader read past its buffer** (v0.17.4-pre, f67155c): a whole-word load at a
+  rate-bit stream's partial last word, up to 3 bytes beyond; ASan found it in the self-check's decode
+  of a valid archive (`a -cD` of the same 200 KB text twice). A plain `t`/`x` of that archive takes the
+  same path, so earlier releases read those bytes too. The last word is now its bytes and zeros; no
+  output changes.
 
 ## Archives and entries over 4 GB (v0.12.1-pre to v0.14.2-pre)
 

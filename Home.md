@@ -23,14 +23,14 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-09-23, v0.17.3-pre, commit 177b47a)
+## Where it stands (2026-09-24, v0.17.4-pre, commit 5e02d8f)
 
-The latest release is **v0.17.3-pre** (2026-09-23), tagged at 177b47a; v0.17.2-pre (1cf95a1),
-v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published earlier the same day. Every release so far is a pre-release, and stays one until the encoder is complete.
+The latest release is **v0.17.4-pre** (2026-09-24), tagged at 5e02d8f; v0.17.3-pre (177b47a),
+v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published the day before. Every release so far is a pre-release, and stays one until the encoder is complete.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
-  the release verification package 245/245 on each of the four v0.17.3-pre binaries, the two Windows ones
+  the release verification package 245/245 on each of the four v0.17.4-pre binaries, the two Windows ones
   on a real Windows 10 machine; ASan + UBSan fuzzing over 2268 corrupt and non-archive inputs, 0 sanitizer
   findings, 0 timeouts, 0 signals, 35 ending in the reproduced `Internal error` exit (2026-09-23).
   Up to v0.17.2-pre, a `-co` archive of the original's in which a stored LZ block reaches the end of the
@@ -38,7 +38,11 @@ v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published earlier the same 
   the original copies a stored block into the ring in 32 KB pieces, the port used the window feed, and
   the two leave the ring in different places unless the pieces happen to end where the feed does (the
   whole `-m4m` blocks tested before did).
-  Fixed in v0.17.3-pre (54d6edd); the package carries such an archive.
+  Fixed in v0.17.3-pre (54d6edd); the package carries such an archive. Fixed in v0.17.4-pre: an
+  archive of no files (every input excluded or unreadable; 27 to 29 bytes, 33 to 37 with `-p2`) opens as
+  it does in the original, `Decompressed 0 bytes` / `Total of 0 files, 0 bytes.` (f9483b9), where this
+  port said `Legacy filename table encoding is not recognized.`; and the `-cD` bit reader no longer reads
+  up to 3 bytes past its buffer (f67155c, found by ASan).
 - **Extraction.** Since v0.17.0-pre each output file is closed as soon as it is complete, and files are
   created in entry order. Before, on every path that streams to disk (all `-co`/`-cO`/`-cc` single
   containers and all parallel containers), an archive of more than about a thousand files on Linux, or
@@ -70,6 +74,21 @@ v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published earlier the same 
   126/127, `-cO` 126/127, `-cc` 126/127. The original extracts every archive written for those two
   corpora back to the source bytes. The one exception is a file whose name contains `[1]`: the original
   cannot extract it from its own archive either, because it reads the brackets as a glob character class.
+- **The self-check.** Since v0.17.4-pre `a` and `w32c` also decode the WHOLE archive they have just
+  written, in-process, before keeping it (an archive being replaced is written beside it and renamed
+  over it only after the check), and compare every entry with what was read from disk: the same names,
+  the same sizes, the same CRC-64 of the content. That covers the container, which the per-block
+  read-back of `-co`/`-cO` never saw, and for the other six methods it is the first read-back of any
+  kind; on a failure no archive is left (one being replaced stays as it was), and `NZ_NO_SELFCHECK=1`
+  skips it.
+  It costs a decode: on 12 MB of real files at `-t1`, `-cn` +14 %, `-cf` +59 %, `-cF` +100 %, `-cd` +34 %,
+  `-cD` +17 %, `-co` +17 %, `-cO` +21 %, `-cc` +92 % (4d91f4a; `tests/encode/selfcheck.sh` 78/78).
+- **Policy.** The maintainer's rule (2026-09-24, 0b8a8f3) is that every defect of the original is
+  reproduced. Three are permanent exceptions, because each would harm the user (5e02d8f): no write
+  outside the extraction directory (quirk 29), an archive of only empty files extracts instead of
+  crashing (quirk 28), and the overwrite question takes the end of input as No instead of asking forever
+  (quirk 3). Some others are still not reproduced, each with its reason in the quirks catalogue (for
+  example 26, 27, 77 and 78).
 - **Not done.** Compression is single-threaded at every `-t`: the original's own output cannot be
   reproduced above one thread ([quirk 58](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)).
   Three of the traced `-co`/`-cO` differences come from quirk 72, how the original's compressor reuses
@@ -86,7 +105,8 @@ v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published earlier the same 
   archive the Win64 original wrote with `-co -t1 -m8g`); `Out of memory!` comes where the original prints
   it, with status 255; the `-co`/`-cO` `[N MB]` line follows the original's formula; and
   `Warning: only N MB free!` is printed when the budget exceeds free memory.
-  Single-threaded, the port compresses slower than the original on every method (1.29x to 1.85x). It
+  Single-threaded, the port compresses slower than the original on every method (1.29x to 1.85x, measured
+  before the self-check; with it on, as by default, add its cost above). It
   decompresses level with it on `-cn` (1.02x) and `-cF` (0.99x) and slower on the rest (1.08x to 1.59x):
   128 MB of real files, `-t1`, best of 2, v0.17.0-pre, 2026-09-23; see [Performance](Performance). It also
   needs more memory to decompress: on 128 MB of real files, `-cd` 359 MB and `-cD` 352 MB against the original's 109 MB each

@@ -282,17 +282,34 @@ an original archive where the two leave the ring in different places and an LZ b
   non-deterministic one in the original's 32-bit Windows binary; deliberately not reproduced
   (2026-09-22).
 
+## Read-back checks (not in the original)
+
 A block the `-co`/`-cO` writer cannot prove readable is declined rather than written: an LZ payload is
 decoded back through a second engine in the decoder's role, a BWT payload through the bucket decoder
 (v0.13.0-pre). A block that fails prints `This compressor cannot yet write this input; no archive was
 created.` and leaves no partial archive. That proves only that this port reads the block back. Whether
 the original does is checked separately, by extracting every written archive with the original (see
-Method notes). The `-cc` writer, the lzpf/lzhd writers and the image/audio blocks are not read back.
-The original does no such check; it costs about 10% of a `-co` image encode.
+Method notes). The `-cc` writer, the lzpf/lzhd writers and the image/audio blocks are not read back
+block by block. The original does no such check; it costs about 10% of a `-co` image encode.
+
+Since v0.17.4-pre (4d91f4a) `a` and `w32c` (not `s`, which writes nothing) also decode the WHOLE archive
+they have just written, in-process, once it is closed and before it is kept -- a replacement is written
+beside the old archive and renamed over it only after the check passes -- and compare every entry with
+what was read from disk: the same names, the same sizes, the same CRC-64 of the content. That covers the
+container, which the per-block read-back of `-co`/`-cO` never saw, and for the other six methods it is
+the first read-back of any kind. The reference is a CRC-64 taken while the input was read, not the
+archive's own checksums, which come from the same read and are absent under `-hn`. On a failure the
+file is deleted, so no archive is left (an archive being replaced stays as it was). When there is not
+enough memory to read it back (a 32-bit build's address space, for example), the archive is kept
+unchecked and a `Note: the archive was not checked (...)` line follows the footer. It costs a decode: on
+12 MB of real files at `-t1`, `-cn` +14 %, `-cf` +59 %, `-cF` +100 %, `-cd` +34 %, `-cD` +17 %, `-co`
++17 %, `-cO` +21 %, `-cc` +92 %. `NZ_NO_SELFCHECK=1` skips it.
 
 ## Speed and memory
 
-Single-threaded (`-t1`), on 128 MB of 579 distinct real corpus files at v0.17.0-pre (2026-09-23), the
+Single-threaded (`-t1`), on 128 MB of 579 distinct real corpus files at v0.17.0-pre (2026-09-23), before
+the whole-archive self-check existed (with it on, as by default since v0.17.4-pre, add its cost above;
+`NZ_NO_SELFCHECK=1` gives the like-for-like figure), the
 port takes 1.29x (`-cc`) to 1.85x (`-co`) the original's time to compress and 0.99x (`-cF`) to 1.59x
 (`-cd`) to decompress: slower on every method compressing; decompressing, level on `-cn` (1.02x) and
 `-cF` and slower on the rest. On a 16 MB fixture of 60 files, measured 2026-09-22 before 8495a53 and
@@ -340,9 +357,11 @@ Settled with evidence rather than left open (details in the quirks catalogue):
 
 ## Documented departures
 
-Decode: three, all deliberate, all marked `[pending]` in the quirks catalogue with the reasoning: a
-hostile path is not written outside the extraction directory (quirk 29), an archive of only empty files
-does not segfault (28), and a closed stdin does not spin the overwrite prompt forever (3).
+Decode: three, deliberate and permanent. Since 5e02d8f (v0.17.4-pre) they are the three exceptions to
+the maintainer's rule (2026-09-24) that every defect of the original is reproduced, and the catalogue
+says so in their rows: a hostile path is not written outside the extraction directory (quirk 29), an
+archive of only empty files does not segfault (28), and a closed stdin does not spin the overwrite
+prompt forever (3).
 
 Encode: two deliberate ones. Since v0.17.2-pre (a666867) `a` over an existing archive asks the
 original's `Overwrite <archive> (Yes/No/Always)?`, byte-identical through a pty

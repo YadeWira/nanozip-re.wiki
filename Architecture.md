@@ -197,8 +197,13 @@ run to run there: the last worker to finish wins.
 5. **Proof and commit.** In `-co` and `-cO`, every LZ block is decoded back through a second engine in
    the decoder's role, and every BWT payload through the bucket decoder, before it is committed; a block
    that fails is declined with one line and no partial archive is left (v0.13.0-pre). The `-cc` writer,
-   the lzpf/lzhd writers and the image/audio blocks are not read back. The check is per block and
-   cannot see the container around it.
+   the lzpf/lzhd writers and the image/audio blocks are not read back block by block. The check is per
+   block and cannot see the container around it. Since v0.17.4-pre (4d91f4a), `a` and `w32c` (not `s`)
+   then decode the whole archive in-process for every codec, once the file is closed -- before it is
+   renamed over the archive it replaces or, for a new archive, before `a` returns, with the file deleted
+   if the check fails -- and compare every entry's name, size and CRC-64 with what was read
+   (`SelfCheckWrittenArchive`; the reader's items come from psink per slice and the extractor's final
+   loop per entry).
 6. **Container.** The record chain (version, codec record, per block the file table, mtimes, permission
    runs, checksums and the DATA record) goes to the archive. `s` swaps that sink for one that counts and
    discards. `w32c` writes `nz_w32c.sfx`, read from the executable's own directory, followed by exactly

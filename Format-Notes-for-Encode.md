@@ -8,7 +8,7 @@ port, where the same facts sit next to the code that uses them.
 
 This page is a reference, not a tutorial: it says what the bytes are, not how to compress well.
 
-## Status (2026-09-23)
+## Status (2026-09-24)
 
 `a` writes all eight compressors. `RunAdd` (`sfx_archive.cpp`) sends each one to `RunAddStoreContainer`
 with its `p0`. "Byte-identical" below means the archive equals the one the original's own `a` writes from
@@ -53,6 +53,10 @@ at v0.15.2-pre. Neither has been re-measured since the finder-tree fix (e250b2c)
 * **`s` and `w32c`** are implemented (fb4f455, 2026-09-13): see [Self-extractors](#self-extractors).
 * **Every coded `-co`/`-cO` LZ and BWT block is proved readable before it is committed** (see
   [What this port writes today](#what-this-port-writes-today)); a stored block is copied raw.
+* **The whole archive is read back before `a` keeps it** (v0.17.4-pre, 4d91f4a): names, sizes and a
+  CRC-64 of every entry against what was read from disk; a new archive that fails is removed, a
+  replacement is renamed over the old one only after it passes; see
+  [What this port writes today](#what-this-port-writes-today).
 * **The stored LZ block form** (`-co`/`-cO`) is written since v0.17.3-pre (177b47a); see
   [A stored LZ block cold-starts the -co/-cO model](#a-stored-lz-block-cold-starts-the--co-co-model-measured-2026-09-04).
 
@@ -270,7 +274,7 @@ inside (`tests/sfx_exe.sh`). `s` runs the whole encoder into a counting sink and
 
 ## What this port writes today
 
-What the sections of this page describe, except where [Status](#status-2026-09-23) says otherwise.
+What the sections of this page describe, except where [Status](#status-2026-09-24) says otherwise.
 `RunAdd` (`sfx_archive.cpp`) sends every compressor to `RunAddStoreContainer` with its `p0`. The decode phase's writer this section used to describe -- `RunAddNativeLegacyStream`,
 stored payloads only, no type-2/4/10/15 records -- is no longer reached, and the separate `NZR1`
 container, which the original could not read, is gone (no reference to it is left in `src/` or `include/`
@@ -289,13 +293,20 @@ PGN game, and a directory tree with an unreadable file.
 LZ payload is decoded by a second engine in the decoder's role, the BWT payload by the bucket decoder. A
 block that fails the check is never written: the compressor prints `This compressor cannot yet write this
 input; no archive was created.` and removes the partial archive. Image and audio blocks, and the `-cc`,
-lzpf and lzhd writers, are not read back. The original does no such check; it costs about 10 % of a `-co`
+lzpf and lzhd writers, are not read back block by block; since v0.17.4-pre (4d91f4a) the whole archive
+is, in every codec (below). The original does no such check; it costs about 10 % of a `-co`
 image encode. It proves a block, not the container around it: the unreadable multi-file `-co`/`-cO`
 archives of v0.15.2-pre to v0.16.0-pre passed it, because their fault was in the tables and checksum
 records (see [the metadata flush](#writing-the-optimum-family--co-co-and-the-cm--cc-2026-09-06-to-2026-09-23)),
 and so did the parallel `-co`/`-cO` archives that v0.15.1-pre to v0.17.0-pre wrote from an input of
 8 MB or more with more than one thread, or with any explicit `-pN` above 1, whose last worker header
 carried the two-byte codec record of the store era (fixed in v0.17.1-pre, 10d902c; quirk 77).
+
+**The whole archive is read back too** (v0.17.4-pre, 4d91f4a). After the last byte, `a` and `w32c`
+decode the finished file in-process and compare every entry's name, size and CRC-64 (taken while the
+input was read) with what was read from disk; a new archive that fails is removed, and a replacement is
+renamed over the old archive only after it passes. Both defects above would have been caught by it.
+Cost and conditions: [Component Status](Component-Status#read-back-checks-not-in-the-original).
 
 ## A stored LZ block cold-starts the -co/-cO model (measured 2026-09-04)
 
@@ -635,7 +646,7 @@ checksum written twice, and neither binary could read the archive. `a -co -t1` o
 enough; `-cO` and `-cc` too, at every thread count; archives written by v0.15.2-pre, v0.15.3-pre and
 v0.16.0-pre are affected. A single file and small multi-file inputs were not affected by this defect. A
 single file could still be written unreadable as a parallel container (`-cc` from v0.15.0-pre,
-`-co`/`-cO` from v0.15.1-pre, to v0.17.0-pre); see [Status](#status-2026-09-23).
+`-co`/`-cO` from v0.15.1-pre, to v0.17.0-pre); see [Status](#status-2026-09-24).
 
 **The segmenter** (`FUN_0808c740`): an order-1 model over an 8-bit rolling context (`ctx = ctx * 32 +
 byte`) walks the split positions from the end down, one byte moved per step, and takes the argmin of

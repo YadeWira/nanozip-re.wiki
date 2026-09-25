@@ -319,6 +319,17 @@ second name or figure appearing when a run straddles a whole second (the last bu
 * **The footer's elapsed time** is built the original's way, by hand from milliseconds (quirk 73). Until
   88dbda6 (2026-09-10) every footer printed `%.2fs`, which agrees with the original only under a minute.
 
+### The self-check (v0.17.4-pre)
+
+The whole-archive self-check after `a`/`w32c` adds two lines the original has no counterpart for, and
+prints nothing when it passes (the footer's time is still the compression's):
+
+* `Self-check failed: the archive does not read back (...); no archive was created.` -- in place of the
+  footer, when the written archive does not decode back to its input; exit 0 (quirk 1), 1 under
+  `NZ_STRICT_EXIT=1`.
+* `Note: the archive was not checked (...).` -- after the footer, when it cannot be read back (not
+  enough memory); the archive is kept.
+
 ### Threads (quirk 58)
 
 With more than one thread the original's own output is not reproducible run to run: its reader and
