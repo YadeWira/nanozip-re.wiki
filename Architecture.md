@@ -215,10 +215,17 @@ run to run there: the last worker to finish wins.
    blocks and another file follows (4/40 of `tests/encode/multifile_sizes.sh` were unreadable on
    v0.16.0-pre); `nz-re t` tells.
 
-Compression runs on one thread at every `-t`. From 8 MB of input with more than one thread, `a` still
-splits the work into worker streams by the original's rule (since v0.17.1-pre: `-cn`, `-cO`, `-cc` and
-`-cdp`/`-cdP`/`-cDp`/`-cDP` keep one unless the input is mostly media files) and compresses them one after
-another; inside each, files are grouped the `-t1` way (quirk 58).
+From 8 MB of input with more than one thread, `a` splits the work into worker streams by the original's
+rule (since v0.17.1-pre: `-cn`, `-cO`, `-cc` and `-cdp`/`-cdP`/`-cDp`/`-cDP` keep one unless the input is
+mostly media files); inside each, files are grouped the `-t1` way (quirk 58). Since v0.17.5-pre the
+streams are compressed at the same time (`RunWorkersConcurrently` in `sfx_archive.cpp`), one thread each,
+up to the `Threads:` count (`NZ_THREADS` replaces it for the pool without touching the stream count or
+the archive; the store, `-cn`, stays serial); before, one after another. The
+main thread writes each stream's bytes in the original's processing order (1, 2, ..., N-1, 0) as soon as
+the ones before it are written, and replays that stream's console lines with them. The streams share several
+things that had to be made thread-safe (lazily built tables, the CM's tables, the status line), but the
+one piece of shared state that can change the output is quirk 56's dictionary table: a stream that reads it waits until a stream
+before it in that order has filled it or all of them have finished without doing so.
 
 ## Tests of the file layer
 

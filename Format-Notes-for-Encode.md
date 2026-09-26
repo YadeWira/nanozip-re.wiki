@@ -66,9 +66,8 @@ Not reproduced, and why:
   Below 8 MB of input, and without `-pN`, the port writes one stream the `-t1` way at every thread count.
   From 8 MB with more than one thread it splits into worker streams by the original's rule (since
   v0.17.1-pre, 10d902c; before, it split every compressing codec and never the store), groups the files
-  of each stream the `-t1` way, and compresses the streams one after another. `-t` above 1 compresses
-  single-threaded (stated at v0.10.0-pre and v0.11.0-pre; the v0.17.1-pre release notes still list it
-  under "Not fixed yet").
+  of each stream the `-t1` way. Up to v0.17.4-pre it compressed the streams one after another; since
+  v0.17.5-pre it compresses them at the same time, and the bytes are those of `-t1 -pN`.
 * **Quirk 72.** The original carves param14's hash tables out of the block buffer's tail and starts each pass
   on what the previous pass left there. Reproducing it means reproducing the encoder's whole allocation
   choreography; a partial emulation made the corpus worse. It is behind `i19_lighthouse_rgb48.ppm` (`-co`,

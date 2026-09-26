@@ -339,9 +339,11 @@ byte for byte in all eight codecs. Every byte comparison against the original th
 at `-t1`. Below 8 MB of input (and without `-pN`) this port writes one stream grouped the `-t1` way at
 every thread count. From 8 MB with more than one thread it splits into worker streams by the original's
 rule (since v0.17.1-pre, 10d902c; before, it split every compressing codec and never the store) and
-groups the files of each stream the `-t1` way. `-t` above 1 compresses single-threaded (stated at
-v0.10.0-pre and v0.11.0-pre; still so at v0.17.1-pre, whose release notes list the missing encode
-threading).
+groups the files of each stream the `-t1` way. Up to v0.17.4-pre `-t` above 1 compressed
+single-threaded (stated at v0.10.0-pre and v0.11.0-pre). Since v0.17.5-pre the streams run at the same
+time; the archive is the `-t1 -pN` one byte for byte, and the permanent lines of a stream (`Cannot
+open:`, `Error: cannot read`) come out in the serial order, just before that stream's bytes are written.
+The status line's redraws are timing, as in the original.
 
 ### File names and paths in `a`, `x` and `-x`
 

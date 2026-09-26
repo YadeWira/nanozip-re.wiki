@@ -188,6 +188,19 @@ table, is byte-identical, memory line included, up to 328 MB tried (8062e8d;
 byte-identical (0ffaa7e); and the `-cf`/`-cF` compressor, which read two or three bytes in front of its
 window after a wrap, has a zeroed pad there as the decoder does, output unchanged (6833ae8).
 
+**`-cf`/`-cF` windows that wrap twice** (v0.17.5-pre). The decoder zeroed the ring's tail (from the cursor to
+32 KB past the capacity) on every wrap; the original zeroes them on the first wrap after the reset only (`FUN_080b6bb0`,
+flag `+0x1005c`), so from the second lap a match can point into the previous lap's bytes, and the port
+read zeros there. The compressor already had the rule, so the archives were right and only reading them
+was wrong. It shows on small windows: a small `-m`, `-cF` (whose window is the budget minus 64 MB, 64 KB
+under `-m64m`), and many worker streams, which divide the budget. Of 30 archives the original made from
+127 real files (`-cf`/`-cF` × `-m1m` to `-m256m` × one stream, `-p2`, `-p8`; windows from 64 KB to the whole 13 MB input, so most of
+them wrap several times), v0.17.4-pre read 15
+correctly and the fix reads 30 (`tests/lzpf_ring_laps.sh`); every release measured back to v0.14.2-pre
+had it. v0.17.4-pre's self-check turned it into refusals: `a -cF -r` of a folder of many files at the
+default thread count where `Threads:` says 16, and `a -cf -m1m -p2`, printed `Self-check failed` over archives
+that were correct.
+
 **Multi-file `-co`/`-cO`/`-cc`** (e7c8973, v0.17.0-pre). The optimum and CM writers hold the metadata a
 read produces until the next block is written. After a block that ended in the middle of a file, the
 empty pending range was left at `[0,0)` instead of its sentinel, so the next table re-announced every
@@ -267,17 +280,18 @@ an original archive where the two leave the ring in different places and an LZ b
 
 ## Absent on purpose
 
-- **Multi-threaded compression.** `-t` above 1 compresses single-threaded (stated in v0.10.0-pre and
-  v0.11.0-pre, and still listed under 'Not fixed yet' in the v0.17.1-pre release notes: 'Compression is
-  single-threaded whatever `-t` says'). With more than one thread the original's own
-  archives differ from run to run (quirk 58), so this port writes one stream the `-t1` way below 8 MB
-  of input, whatever the thread count; from 8 MB it splits into worker streams by the original's rule
-  (since v0.17.1-pre, 10d902c: `-cf`, `-cF`, `-co` and plain `-cd`/`-cD` get one worker per thread;
-  `-cn`, `-cO`, `-cc` and `-cdp`/`-cdP`/`-cDp`/`-cDP` keep one, unless the input is mostly media files,
-  which gives min(files, threads) for every method, the store included) and writes the streams one
-  after another. Byte comparisons fix the thread count and the oracle runs the original under `-t1`.
-  The original's multi-threaded bucket layout was listed as not written at v0.13.0-pre, and no later
-  release note announces it.
+- **The original's layout above one thread.** With more than one thread the original's own archives
+  differ from run to run (quirk 58), so this port writes one stream the `-t1` way below 8 MB of input,
+  whatever the thread count; from 8 MB it splits into worker streams by the original's rule (since
+  v0.17.1-pre, 10d902c: `-cf`, `-cF`, `-co` and plain `-cd`/`-cD` get one worker per thread; `-cn`,
+  `-cO`, `-cc` and `-cdp`/`-cdP`/`-cDp`/`-cDP` keep one, unless the input is mostly media files, which
+  gives min(files, threads) for every method, the store included), and inside each stream it groups the
+  files the `-t1` way. Byte comparisons fix the thread count and the oracle runs the original under
+  `-t1`. The original's multi-threaded bucket layout was listed as not written at v0.13.0-pre, and no
+  later release note announces it. Up to v0.17.4-pre the streams were also compressed one after another
+  (`-t` above 1 compressed single-threaded); since v0.17.5-pre they run at the same time, one thread
+  each, and the archive is still the `-t1 -pN` one byte for byte (`tests/encode/parallel_determinism.sh`,
+  [Performance](Performance#several-threads-compression-128-mb-2026-09-25)).
 - **The banner's MHz field.** It is a measured figure, not a clock (v0.15.3-pre), and a
   non-deterministic one in the original's 32-bit Windows binary; deliberately not reproduced
   (2026-09-22).

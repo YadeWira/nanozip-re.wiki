@@ -23,16 +23,17 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-09-24, v0.17.4-pre, commit 5e02d8f)
+## Where it stands (2026-09-25, v0.17.5-pre, commit b43a85e)
 
-The latest release is **v0.17.4-pre** (2026-09-24), tagged at 5e02d8f; v0.17.3-pre (177b47a),
-v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were published the day before. Every release so far is a pre-release, and stays one until the encoder is complete.
+The latest release is **v0.17.5-pre** (2026-09-25), tagged at b43a85e; v0.17.4-pre (5e02d8f) was published
+the day before, and v0.17.3-pre (177b47a), v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre
+(5be60d5) on 2026-09-23. Every release so far is a pre-release, and stays one until the encoder is complete.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
-  the release verification package 245/245 on each of the four v0.17.4-pre binaries, the two Windows ones
+  the release verification package 245/245 on each of the four v0.17.5-pre binaries, the two Windows ones
   on a real Windows 10 machine; ASan + UBSan fuzzing over 2268 corrupt and non-archive inputs, 0 sanitizer
-  findings, 0 timeouts, 0 signals, 35 ending in the reproduced `Internal error` exit (2026-09-23).
+  findings, 0 timeouts, 0 signals, 35 ending in the reproduced `Internal error` exit (2026-09-24).
   Up to v0.17.2-pre, a `-co` archive of the original's in which a stored LZ block reaches the end of the
   window's ring (a small `-m`, or an input past the window) could fail at the next LZ block with code 100:
   the original copies a stored block into the ring in 32 KB pieces, the port used the window feed, and
@@ -42,7 +43,12 @@ v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were publ
   archive of no files (every input excluded or unreadable; 27 to 29 bytes, 33 to 37 with `-p2`) opens as
   it does in the original, `Decompressed 0 bytes` / `Total of 0 files, 0 bytes.` (f9483b9), where this
   port said `Legacy filename table encoding is not recognized.`; and the `-cD` bit reader no longer reads
-  up to 3 bytes past its buffer (f67155c, found by ASan).
+  up to 3 bytes past its buffer (f67155c, found by ASan). Fixed in v0.17.5-pre: `-cf`/`-cF` archives whose
+  window wraps twice or more (a small `-m`, `-cF`, many worker streams) failed a checksum, because the
+  reader zeroed the ring's tail (from the cursor to 32 KB past the capacity) on every lap where the
+  original does it on the first only (2971b74,
+  `tests/lzpf_ring_laps.sh` 30/30, v0.17.4-pre 15/30); v0.17.4-pre's self-check refused good `-cF`
+  archives of folders of many files because of it.
 - **Extraction.** Since v0.17.0-pre each output file is closed as soon as it is complete, and files are
   created in entry order. Before, on every path that streams to disk (all `-co`/`-cO`/`-cc` single
   containers and all parallel containers), an archive of more than about a thousand files on Linux, or
@@ -89,9 +95,11 @@ v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were publ
   crashing (quirk 28), and the overwrite question takes the end of input as No instead of asking forever
   (quirk 3). Some others are still not reproduced, each with its reason in the quirks catalogue (for
   example 26, 27, 77 and 78).
-- **Not done.** Compression is single-threaded at every `-t`: the original's own output cannot be
-  reproduced above one thread ([quirk 58](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)).
-  Three of the traced `-co`/`-cO` differences come from quirk 72, how the original's compressor reuses
+- **Not done.** The original's own output above one thread cannot be reproduced
+  ([quirk 58](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)); this port
+  writes, for a given number of worker streams, the `-t1 -pN` archive at every thread count (without
+  `-pN`, `-t` still sets that number from 8 MB, as in the original), and since v0.17.5-pre it compresses
+  the streams at the same time. Three of the traced `-co`/`-cO` differences come from quirk 72, how the original's compressor reuses
   scratch memory between passes; `i36_fax2d.tif` under `-cO` and `081_AWSOFTWA.PLA_` (quirk 75) have other
   causes, and the rest are not traced. The ones checked read back correctly. Since v0.17.3-pre `-co`
   writes the stored LZ block form, the raw block the original falls back to when its LZ engine cannot
@@ -106,7 +114,11 @@ v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) were publ
   it, with status 255; the `-co`/`-cO` `[N MB]` line follows the original's formula; and
   `Warning: only N MB free!` is printed when the budget exceeds free memory.
   Single-threaded, the port compresses slower than the original on every method (1.29x to 1.85x, measured
-  before the self-check; with it on, as by default, add its cost above). It
+  before the self-check; with it on, as by default, add its cost above). At the default thread count,
+  since v0.17.5-pre, the compression itself is faster wherever the input is split into streams: with the
+  self-check off, 0.28x to 0.72x of the original's time on 128 MB and sixteen streams for `-cf`, `-cF`,
+  `-cd`, `-cD` and `-co`; with it on, as by default, `-cF` and `-cd` are still slower
+  ([Performance](Performance#several-threads-compression-128-mb-2026-09-25)). It
   decompresses level with it on `-cn` (1.02x) and `-cF` (0.99x) and slower on the rest (1.08x to 1.59x):
   128 MB of real files, `-t1`, best of 2, v0.17.0-pre, 2026-09-23; see [Performance](Performance). It also
   needs more memory to decompress: on 128 MB of real files, `-cd` 359 MB and `-cD` 352 MB against the original's 109 MB each

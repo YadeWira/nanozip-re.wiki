@@ -1,6 +1,6 @@
 # Performance
 
-Speed and memory against the original, compressing and decompressing. Last updated 2026-09-23.
+Speed and memory against the original, compressing and decompressing. Last updated 2026-09-25.
 
 **Single-threaded, in the tables below (measured 2026-09-22 and 2026-09-23), this port compresses
 slower than the original on every method. It decompresses slower on every method too, except `-cn` and `-cF` on the
@@ -8,16 +8,28 @@ slower than the original on every method. It decompresses slower on every method
 fixture on which the fast codecs finish in a few hundredths of a second; it was wrong (see
 [How it is measured](#how-it-is-measured)).
 
+**With its default threads (since v0.17.5-pre, which compresses the worker streams at the same time),
+the compression itself is faster than the original's wherever the input is split into streams: on 128 MB
+and sixteen streams, with the self-check off, it takes 0.28x (`-co`) to 0.72x (`-cd`) of the original's
+time, and 0.20x to 0.23x for `-cc` and `-cO` under `-p16`. With the self-check on, as by default, `-cF`
+(1.36x) and `-cd` (1.23x) are still slower than the original. The store (`-cn`) stays serial, and `-cO`
+and `-cc` keep one stream unless `-pN` asks for more or the input is mostly media files; there threads
+change nothing** ([Several threads](#several-threads-compression-128-mb-2026-09-25)).
+
 ## How it is measured
 
 * **One thread on both sides (`-t1`).** Above one thread the original's own archive is not
-  reproducible run to run (quirk 58, see [Console Parity](Console-Parity#threads-quirk-58)), and this
-  port compresses single-threaded at any `-t`. `-t1` is the setting where both programs do the same work.
+  reproducible run to run (quirk 58, see [Console Parity](Console-Parity#threads-quirk-58)); this port
+  writes, for a given number of worker streams, the `-t1 -pN` archive at every `-t`. `-t1` is the setting where both programs do the same work,
+  and every table below is at `-t1` except [Several threads](#several-threads-compression-128-mb-2026-09-25),
+  which times each program at its default thread count on its own archive (its own notes say what it
+  checks and what else was running).
 * **Wall time of the whole process, best of N runs.** N is 2 for the 128 MB, 16 MB and 3 MB tables and 3 for the
   ce56cdb 128 MB decode table; 5be60d5's commit message does not state N for its rows. The ratio is
   nz-re's time over the original's: above 1 means slower. In the 128 MB, 16 MB and 3 MB compress/decompress tables it is computed
   before the times are rounded, so it can differ slightly from the quotient of the printed seconds.
-* **Every output is checked.** Each archive this port writes is compared byte for byte with the
+* **Every output is checked** (except in [Several threads](#several-threads-compression-128-mb-2026-09-25),
+  which compares time only). Each archive this port writes is compared byte for byte with the
   original's, and each extraction is compared with the source, so a time that came from doing less work
   cannot pass unnoticed. In the 16 MB and 3 MB tables decompression times both binaries on the same
   archive, the original's.
@@ -29,9 +41,55 @@ fixture on which the fast codecs finish in a few hundredths of a second; it was 
   they decode it in about 0.2 s, where run-to-run noise is about 10%. The decode A/B therefore uses
   128 MB of *distinct* real files, and so does the full compress/decompress table below (2026-09-23). A file repeated to reach a
   size is no good: `-cd` finds the repeat as one long match.
-* **Nothing else runs.** Timing during a sweep moved `-co` on text from 1.36x (quiet machine) to 1.31x,
+* **Nothing else runs** (except in [Several threads](#several-threads-compression-128-mb-2026-09-25), see there). Timing during a sweep moved `-co` on text from 1.36x (quiet machine) to 1.31x,
   a larger change than some of the fixes being measured.
 * **A change that alters output is a bug, not a speedup.** Every speed commit below is output-identical.
+
+## Several threads: compression, 128 MB (2026-09-25)
+
+`perfenc/mixto128.bin` (below), each program at its default thread count, best of 2, whole-process wall
+time, archive on tmpfs, the port's self-check off (`NZ_NO_SELFCHECK=1`) except in the last column.
+Measured with the development build just before v0.17.5-pre's last commit (b43a85e, the `getenv`
+caching, which changes nothing measurable on Linux). The host has 32 cores and 64 threads; both programs
+derive 16 from it (`Threads: 16`), so from 8 MB of input the automatic split gives 16 worker streams to
+`-cf`, `-cF`, `-cd`, `-cD` and `-co` and one to `-cn`, `-cO` and `-cc` (counted on both consoles).
+Another agent's benchmark kept the load average near 4.5 throughout.
+
+| method | streams | nz-re, one thread (`NZ_THREADS=1`) | nz-re | original | nz-re / original | nz-re with the self-check |
+|---|---|---|---|---|---|---|
+| `-cn` | 1 | 0.43 s | 0.44 s | 0.21 s | 2.10x | 0.58 s |
+| `-cf` | 16 | 1.46 s | 0.25 s | 0.73 s | 0.34x | 0.49 s |
+| `-cF` | 16 | 2.16 s | 0.37 s | 0.64 s | 0.58x | 0.87 s |
+| `-cd` | 16 | 3.05 s | 0.44 s | 0.61 s | 0.72x | 0.75 s |
+| `-cD` | 16 | 7.41 s | 1.00 s | 3.02 s | 0.33x | 1.29 s |
+| `-co` | 16 | 77.89 s | 9.21 s | 33.19 s | 0.28x | 11.05 s |
+| `-cO` | 1 | 121.30 s | 120.58 s | 82.01 s | 1.47x | 140.98 s |
+| `-cc` | 1 | 137.27 s | 144.23 s | 128.12 s | 1.13x | 275.25 s |
+| `-cO -p16` | 16 | 100.37 s | 13.20 s | 57.02 s | 0.23x | |
+| `-cc -p16` | 16 | 123.83 s | 12.67 s | 63.21 s | 0.20x | |
+
+* **The one-thread column is the same archive**, byte for byte (compared on every run): the pool size
+  (`NZ_THREADS`) decides how many streams run at once, never how many there are (that is `-pN`, or the
+  `Threads:` count in the automatic split). It is this build running the streams one after another, as
+  v0.17.4-pre did; no release binary was timed for it.
+* **The original's archives are its own.** For `-cn`, `-cf`, `-cF`, `-cd` and `-cD` they are the same
+  size as the port's; for `-co`, `-cO` and `-cc` they differ slightly, as expected above one thread
+  (quirk 58) and from quirk 72. This table compares time, not bytes.
+* **The original gains less from its streams:** `-cO` takes 82 s with one and 57 s with sixteen. Why is
+  not measured here.
+* **The self-check** decodes the archive back: on one stream it is a whole second decode, which for the
+  CM (`-cc`) costs as much as the compression; on sixteen streams it decodes them in parallel too, by
+  the decoder's own thread rule (`NZ_THREADS`, else `-t<n>`, else the logical CPU count). With it on,
+  the ratios against the original are `-cf` 0.67x, `-cF` 1.36x, `-cd` 1.23x, `-cD` 0.43x, `-co` 0.33x.
+* `-cn` is the store, never compressed concurrently (`-cn -pN` writes N streams, one after another);
+  at 0.2-0.4 s it is mostly reading and writing 128 MB.
+* **Windows, `-cD`, up to v0.17.4-pre: many times slower than on Linux.** The compressors tested their
+  trace switches with a plain `getenv` inside their loops (seven sites in the `-cD` literal loop), and
+  the Windows C runtime takes a lock for each call; once the worker streams ran at the same time
+  (the development build before b43a85e) they queued on it. Read once since v0.17.5-pre (b43a85e).
+  Windows 10, 127 real files (13 MB), same archive: `-cD -t1` 14.10 s in v0.17.4-pre, 12.46 s just
+  before the fix, 1.05 s after it (Linux on the same files: 0.75 s); `-cD -p4 -t4` 16.24 → 0.44 s. The
+  other methods did not measurably change.
 
 ## 128 MB, compress and decompress, all eight methods (2026-09-23)
 
