@@ -23,11 +23,13 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-09-25, v0.17.5-pre, commit b43a85e)
+## Where it stands (2026-10-01, v0.17.6-pre, commit 2042462)
 
-The latest release is **v0.17.5-pre** (2026-09-25), tagged at b43a85e; v0.17.4-pre (5e02d8f) was published
-the day before, and v0.17.3-pre (177b47a), v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre
-(5be60d5) on 2026-09-23. Every release so far is a pre-release, and stays one until the encoder is complete.
+The latest release is **v0.17.6-pre** (2026-10-01), tagged at 2042462: less memory to decompress (`-cd`/`-cD`
+359/353 -> 153/152 MiB on 128 MB, `-cc` 866 -> 585), faster `-co`/`-cO` compression, and cut or damaged
+archives read the way the original reads them (damaged suite 48/48 file sets, truncation sweep 105 -> 122/152).
+Before it: v0.17.5-pre (b43a85e, 2026-09-25), v0.17.4-pre (5e02d8f, 2026-09-24), and v0.17.3-pre (177b47a),
+v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) on 2026-09-23. Every release so far is a pre-release, and stays one until the encoder is complete.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
