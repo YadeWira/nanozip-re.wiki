@@ -23,14 +23,15 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-09, v0.17.7-pre, commit 20d7365)
+## Where it stands (2026-10-09, v0.17.8-pre, commit ab06c55)
 
-The latest release is **v0.17.7-pre** (2026-10-09), tagged at 20d7365: extracting over existing files from an
-archive of several worker streams no longer hangs or loses a file answered No, `a` stores the names the original
-stores (no `../` or drive at the front), and `-cf`/`-cF`/`-cd` compress in 11/3/9 % fewer cycles (22/16/9 % without
-the self-check). Before it: v0.17.6-pre (2042462, 2026-10-01), v0.17.5-pre (b43a85e, 2026-09-25), v0.17.4-pre
-(5e02d8f, 2026-09-24), and v0.17.3-pre (177b47a), v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre
-(5be60d5) on 2026-09-23. Every release so far is a pre-release, and stays one until the encoder is complete.
+The latest release is **v0.17.8-pre** (2026-10-09), tagged at ab06c55: the same archives as v0.17.7-pre, made and read
+faster (Linux CPU cycles: decompressing `-cf`/`-cF`/`-cd`/`-cD` about the original's, `-cn` under half; compressing
+12-50 % cheaper than v0.17.7-pre) and with less memory to compress (`-cn` 262 -> 136 MiB on 128 MB). Before it, the
+same day: v0.17.7-pre (20d7365), the overwrite question under `-pN` and the names `a` stores. Then v0.17.6-pre (2042462,
+2026-10-01), v0.17.5-pre (b43a85e, 2026-09-25), v0.17.4-pre (5e02d8f, 2026-09-24), and v0.17.3-pre (177b47a),
+v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) on 2026-09-23. Every release so far is a
+pre-release, and stays one until the encoder is complete.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
