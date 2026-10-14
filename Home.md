@@ -23,12 +23,14 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-13, v0.17.9-pre, commit 6344732)
+## Where it stands (2026-10-14, v0.17.10-pre, commit 2aae48f)
 
-The latest release is **v0.17.9-pre** (2026-10-13), tagged at 6344732: the same archives as v0.17.8-pre, with the first
-two groups of the CPU/RAM review in issue #2 for `-co`/`-cO` (Linux CPU cycles on 16 MB: compressing 5-8 % and
-decompressing 5-15 % fewer than v0.17.8-pre; decompression 5-15 MiB less memory; the parser's allocations from millions
-to thousands). Before it: v0.17.8-pre (ab06c55, 2026-10-09), faster compression and decompression of the other methods,
+The latest release is **v0.17.10-pre** (2026-10-14), tagged at 2aae48f: the same archives as v0.17.9-pre, finishing
+the CPU/RAM review of issue #2 -- with several worker streams `a` releases each stream's engines once it is done and
+writes serial streams block by block (`a -cF -p8 -t1` of 128 MB: 554 -> 154 MiB), decompression shares the thread
+budget with the inverse BWT, `-co`/`-cO` compare matches 8 bytes at a time (3-7 % fewer cycles), and a `-cn -pN`
+archive of only empty files opens. Before it: v0.17.9-pre (6344732, 2026-10-13), the first two groups of that review.
+Then v0.17.8-pre (ab06c55, 2026-10-09), faster compression and decompression of the other methods,
 and the same day v0.17.7-pre (20d7365), the overwrite question under `-pN` and the names `a` stores. Then v0.17.6-pre
 (2042462, 2026-10-01), v0.17.5-pre (b43a85e, 2026-09-25), v0.17.4-pre (5e02d8f, 2026-09-24), and v0.17.3-pre (177b47a),
 v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) on 2026-09-23. Every release so far is a
