@@ -23,9 +23,14 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-14, v0.17.10-pre, commit 2aae48f)
+## Where it stands (2026-10-14, v0.17.11-pre, commit 8dba6e6)
 
-The latest release is **v0.17.10-pre** (2026-10-14), tagged at 2aae48f: the same archives as v0.17.9-pre, finishing
+The latest release is **v0.17.11-pre** (2026-10-14), tagged at 8dba6e6: the same archives as v0.17.10-pre; the
+banner's MHz is now measured the original's way (on Windows it is a random number, as in the original), and a
+multi-thread checksum mismatch reported in the Win64 original was measured and not reproduced (quirks 80, 81).
+Before it, the same day: v0.17.10-pre (2aae48f), described next.
+
+**v0.17.10-pre** (2026-10-14), tagged at 2aae48f: the same archives as v0.17.9-pre, finishing
 the CPU/RAM review of issue #2 -- with several worker streams `a` releases each stream's engines once it is done and
 writes serial streams block by block (`a -cF -p8 -t1` of 128 MB: 554 -> 154 MiB), decompression shares the thread
 budget with the inverse BWT, `-co`/`-cO` compare matches 8 bytes at a time (3-7 % fewer cycles), and a `-cn -pN`
