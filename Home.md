@@ -23,9 +23,15 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-15, v0.17.12-pre, commit 8c712e9)
+## Where it stands (2026-10-16, v0.17.13-pre, commit fb03f12)
 
-The latest release is **v0.17.12-pre** (2026-10-15), tagged at 8c712e9: `081_AWSOFTWA.PLA_` becomes byte-identical
+The latest release is **v0.17.13-pre** (2026-10-16), tagged at fb03f12: the same archives as v0.17.12-pre, less memory
+to decompress (`t -t1` of 128 MB: `-cf` 163 -> 136 MiB, `-cd` 141 -> 117, `-cO` 304 -> 277, `-cc` 577 -> 484; 1 MiB
+archive windows, the `-cc` window and the `-cO` model state on fresh zero pages), damaged archives reported the
+original's way more often (45/48 flips and cuts, was 35; 129-130/152 cut points, was 122), and the cause of quirk 78
+found (the original's `-co` match finder never clears its tables; at `-m4m` they reuse heap the `-r` walk left).
+
+**v0.17.12-pre** (2026-10-15), tagged at 8c712e9: `081_AWSOFTWA.PLA_` becomes byte-identical
 under `-co`/`-cO` (param1 now sees what the original's BWT wrap leaves in front of the block, quirk 75; the files still
 different are the quirk-72 class), and decompressing takes less memory (`t -t1` of 128 MB: `-cn` 131 -> 35 MiB, `-co`
 339 -> 269, the others 6-15 less) -- stage buffers and the window no longer zero-filled, the archive read through an
