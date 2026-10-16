@@ -23,9 +23,15 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-14, v0.17.11-pre, commit 8dba6e6)
+## Where it stands (2026-10-15, v0.17.12-pre, commit 8c712e9)
 
-The latest release is **v0.17.11-pre** (2026-10-14), tagged at 8dba6e6: the same archives as v0.17.10-pre; the
+The latest release is **v0.17.12-pre** (2026-10-15), tagged at 8c712e9: `081_AWSOFTWA.PLA_` becomes byte-identical
+under `-co`/`-cO` (param1 now sees what the original's BWT wrap leaves in front of the block, quirk 75; the files still
+different are the quirk-72 class), and decompressing takes less memory (`t -t1` of 128 MB: `-cn` 131 -> 35 MiB, `-co`
+339 -> 269, the others 6-15 less) -- stage buffers and the window no longer zero-filled, the archive read through an
+8 MiB window by default. Before it, the same and the previous day: v0.17.11-pre (8dba6e6) and v0.17.10-pre (2aae48f).
+
+**v0.17.11-pre** (2026-10-14), tagged at 8dba6e6: the same archives as v0.17.10-pre; the
 banner's MHz is now measured the original's way (on Windows it is a random number, as in the original), and a
 multi-thread checksum mismatch reported in the Win64 original was measured and not reproduced (quirks 80, 81).
 Before it, the same day: v0.17.10-pre (2aae48f), described next.
