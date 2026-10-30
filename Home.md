@@ -23,9 +23,17 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-29, v0.18.0, commit 99bf2e5)
+## Where it stands (2026-10-30, v0.18.1, commit a925c32)
 
-The latest release is **v0.18.0** (2026-10-29), tagged at 99bf2e5 (a pre-release, like the ones before it). Its main changes:
+The latest release is **v0.18.1** (2026-10-30), tagged at a925c32 (a pre-release, like the ones before it). It writes
+the same archives as v0.18.0 and closes issue #3's measured items:
+
+- **CRC-32 (`-hC`)** folded with PCLMULQDQ where the CPU has it, otherwise slicing-by-8: `t` of a 32 MB `-cn -hC`
+  archive 0.10-0.12 -> 0.014-0.017 s of CPU.
+- **`-cd`/`-cD` `MatchLen`** compares 8 bytes at a time; same lengths, no measurable change on the release binaries.
+- **The BWT read-back** under the self-check was measured (no gain) and kept, as the guard for the bucket coder.
+
+**v0.18.0** (2026-10-29), tagged at 99bf2e5. Its main changes:
 
 - **Threaded archives.** `-co`, `-cO` and `-cc` above one thread write the original's threaded archives
   ([quirk 82](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)): the cut search in two jobs,
