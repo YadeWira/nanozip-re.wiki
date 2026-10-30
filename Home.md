@@ -25,7 +25,7 @@ build and license. This wiki holds the detail:
 
 ## Where it stands (2026-10-29, v0.18.0, commit 99bf2e5)
 
-The latest release is **v0.18.0** (2026-10-29), tagged at 99bf2e5, the first without `-pre`. Its main changes:
+The latest release is **v0.18.0** (2026-10-29), tagged at 99bf2e5 (a pre-release, like the ones before it). Its main changes:
 
 - **Threaded archives.** `-co`, `-cO` and `-cc` above one thread write the original's threaded archives
   ([quirk 82](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)): the cut search in two jobs,
