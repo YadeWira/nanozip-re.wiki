@@ -23,9 +23,24 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-16, v0.17.13-pre, commit fb03f12)
+## Where it stands (2026-10-29, v0.18.0, commit 99bf2e5)
 
-The latest release is **v0.17.13-pre** (2026-10-16), tagged at fb03f12: the same archives as v0.17.12-pre, less memory
+The latest release is **v0.18.0** (2026-10-29), tagged at 99bf2e5, the first without `-pre`. Its main changes:
+
+- **Threaded archives.** `-co`, `-cO` and `-cc` above one thread write the original's threaded archives
+  ([quirk 82](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)): the cut search in two jobs,
+  metadata where the reader thread is, the async `-co`/`-cO` match finder, BWT bucket splitting.
+  - `-cc` is byte-identical to the original at `-t2`/`-t8`.
+  - `-co`/`-cO` are identical on a 63-file corpus (252/252), with residuals on larger inputs.
+  - `-t1` writes exactly what v0.17.13-pre wrote.
+- **The self-check runs during compression.** With threads, `-co`/`-cO`/`-cc` decode each stream on its own thread
+  while it is written. `a -cc` of 16 MB on Linux went from 36-72 to 22-24 s, at about twice the memory (445 -> 880 MiB).
+- **Windows.**
+  - Zips with NanoZip 0.09a's `nz_w32c.sfx`.
+  - The 32-bit `.exe` runs on Windows XP SP3 (`src/nz_xp_compat.cpp`) and is large-address-aware.
+- **Faster checksums** (issue #3): the stage check uses the SSE2 Fletcher-32, and CRC-16 a table.
+
+**v0.17.13-pre** (2026-10-16), tagged at fb03f12: the same archives as v0.17.12-pre, less memory
 to decompress (`t -t1` of 128 MB: `-cf` 163 -> 136 MiB, `-cd` 141 -> 117, `-cO` 304 -> 277, `-cc` 577 -> 484; 1 MiB
 archive windows, the `-cc` window and the `-cO` model state on fresh zero pages), damaged archives reported the
 original's way more often (45/48 flips and cuts, was 35; 129-130/152 cut points, was 122), and the cause of quirk 78
@@ -104,7 +119,8 @@ pre-release, and stays one until the encoder is complete.
   126/127, `-cO` 126/127, `-cc` 126/127. The original extracts every archive written for those two
   corpora back to the source bytes. The one exception is a file whose name contains `[1]`: the original
   cannot extract it from its own archive either, because it reads the brackets as a glob character class.
-- **The self-check.** Since v0.17.4-pre `a` and `w32c` also decode the WHOLE archive they have just
+- **The self-check.** (Since v0.18.0, `-co`/`-cO`/`-cc` with more than one thread make this decode WHILE they
+  compress, one decoder thread per stream, and then read back only the container.) Since v0.17.4-pre `a` and `w32c` also decode the WHOLE archive they have just
   written, in-process, before keeping it (an archive being replaced is written beside it and renamed
   over it only after the check), and compare every entry with what was read from disk: the same names,
   the same sizes, the same CRC-64 of the content. That covers the container, which the per-block
