@@ -23,9 +23,16 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-10-30, v0.18.1, commit a925c32)
+## Where it stands (2026-12-03, v0.18.2-pre, commit 6f2337b)
 
-The latest release is **v0.18.1** (2026-10-30), tagged at a925c32 (a pre-release, like the ones before it). It writes
+The latest release is **v0.18.2-pre** (2026-12-03), tagged at 6f2337b (a pre-release, like the ones before it). `-co`
+and `-cO` now match the original on more inputs (16 MB: `-co` at one thread, `-cO` at all thread counts tested): the encoder reproduces the memory pool the original
+never clears between blocks ([quirk 72](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)),
+so param14 and the match finder see the same leftovers. Corpus `-co`/`-cO`/`-cc` 294/294 at one, two and eight
+threads; the other five methods write the same archives as v0.18.1. Not matchable: `-co` above one thread on large
+inputs, where the original's own output changes from run to run.
+
+**v0.18.1** (2026-10-30), tagged at a925c32. It writes
 the same archives as v0.18.0 and closes issue #3's measured items:
 
 - **CRC-32 (`-hC`)** folded with PCLMULQDQ where the CPU has it, otherwise slicing-by-8: `t` of a 32 MB `-cn -hC`
