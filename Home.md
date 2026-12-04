@@ -23,14 +23,18 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-12-03, v0.18.2-pre, commit 6f2337b)
+## Where it stands (2026-12-04, v0.18.3-pre, commit 3385b42)
 
-The latest release is **v0.18.2-pre** (2026-12-03), tagged at 6f2337b (a pre-release, like the ones before it). `-co`
-and `-cO` now match the original on more inputs (16 MB: `-co` at one thread, `-cO` at all thread counts tested): the encoder reproduces the memory pool the original
-never clears between blocks ([quirk 72](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)),
-so param14 and the match finder see the same leftovers. Corpus `-co`/`-cO`/`-cc` 294/294 at one, two and eight
-threads; the other five methods write the same archives as v0.18.1. Not matchable: `-co` above one thread on large
-inputs, where the original's own output changes from run to run.
+The latest release is **v0.18.3-pre** (2026-12-04), tagged at 3385b42 (a pre-release, like the ones before it). `a -r`
+of a folder of 3977 small files now writes the original's archive at one thread with every method, at `-p4` and `-p1`
+(and `-cc` above one thread too): the `-pN` split, where each method stops a read at a file end, the read-ahead thread
+and the permission records now follow the original
+([quirks 82 and 84](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)). Still differing: `-cO`
+above one thread on that folder (about 3 KB of 2.9 MB, in the threaded compressor). Not matchable: `-co` above one
+thread on large inputs, where the original's own output changes from run to run.
+
+**v0.18.2-pre** (2026-12-03), tagged at 6f2337b: `-co`/`-cO` reproduce the memory pool the original never clears between
+blocks (quirk 72); corpus `-co`/`-cO`/`-cc` 294/294 at one, two and eight threads.
 
 **v0.18.1** (2026-10-30), tagged at a925c32. It writes
 the same archives as v0.18.0 and closes issue #3's measured items:
