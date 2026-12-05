@@ -23,9 +23,14 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-12-04, v0.18.3-pre, commit 3385b42)
+## Where it stands (2026-12-04, v0.18.4-pre, commit 9429b7b)
 
-The latest release is **v0.18.3-pre** (2026-12-04), tagged at 3385b42 (a pre-release, like the ones before it). `a -r`
+The latest release is **v0.18.4-pre** (2026-12-04), tagged at 9429b7b (a pre-release, like the ones before it). It fixes
+silent corruption when extracting a parallel archive in which one file larger than 4 GiB is split across the
+compressors (every earlier version wrote the part past 4 GiB in the wrong place). Known: the 32-bit builds run out
+of memory on such files; use the 64-bit builds.
+
+**v0.18.3-pre** (2026-12-04), tagged at 3385b42: `a -r`
 of a folder of 3977 small files now writes the original's archive at one thread with every method, at `-p4` and `-p1`
 (and `-cc` above one thread too): the `-pN` split, where each method stops a read at a file end, the read-ahead thread
 and the permission records now follow the original
