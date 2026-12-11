@@ -23,9 +23,15 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-12-10, v0.18.5-pre, commit 769d8fd)
+## Where it stands (2026-12-11, v0.18.6-pre, commit a185ecd)
 
-The latest release is **v0.18.5-pre** (2026-12-10), tagged at 769d8fd (a pre-release, like the ones before it). It
+The latest release is **v0.18.6-pre** (2026-12-11), tagged at a185ecd (a pre-release, like the ones before it). It
+writes the same archives as v0.18.5-pre and fixes reading archives over 4 GiB: on the 32-bit builds, `-cf`/`-cF`
+no longer crash and `-cd`/`-cD` no longer fail their self-check; `t`/`x` of a `-cc` archive read it one record at a
+time instead of copying it whole into memory (a 4.2 GB archive: 32-bit out of memory before, 64-bit over 4.4 GiB;
+now about 530 MiB). Still open: the 32-bit builds run out of memory at the default thread count on such files.
+
+**v0.18.5-pre** (2026-12-10), tagged at 769d8fd. It
 writes the same archives as v0.18.4-pre with less memory and time: `-co`/`-cO` on random or already-compressed data
 about half the memory (64 MiB: 3.3 GB -> 1.6 GB) and up to 3x faster, `-cn` half the memory. The original still uses
 much less memory on multi-GB inputs.
