@@ -23,14 +23,20 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-12-18, v0.18.8-pre, commit 3fe937f)
+## Where it stands (2026-12-18, v0.18.9-pre, commit fd2c74e)
 
-The latest release is **v0.18.8-pre** (2026-12-18), tagged at 3fe937f (a pre-release, like the ones before it).
+The latest release is **v0.18.9-pre** (2026-12-18), tagged at fd2c74e (a pre-release, like the ones before it).
+Three memory fixes, archives unchanged: `t`/`x` of `-cf`/`-cF` parallel archives of several files hand their
+output over one 1 MiB record at a time (`t -t8` of six files 2.57 GiB -> 545 MiB, original 550 MiB); tight
+`ulimit -v` limits end in `Out of memory!` instead of an abort, a crash or a false `Archive corrupted`; and
+`a -co`/`-cO` need about a quarter less memory (`-co` of 100 MB at one thread 1.07 GiB -> 789 MiB, original
+508 MiB).
+
+**v0.18.8-pre** (2026-12-18), tagged at 3fe937f.
 It fixes an encoder bug in the chess/PGN text transform that made `a` refuse some bracketed text ("Self-check
 failed") with `-cd`, `-cD`, `-co`, `-cO` and `-cc` (found on a Mathematica notebook; new test
 `tests/encode/chess_tag_cache.sh`, 30/30 against the original), and `t`/`x` of parallel archives of several files
 now stream to disk: `t -t8` of six files, `-cd` 1.71 GiB -> 389 MiB (original 374 MiB), `-co` 594 -> 253 MiB.
-Still open: `-cf`/`-cF` of several files (2.60 GiB, original 548 MiB); tight `ulimit -v` aborts.
 
 **v0.18.7-pre** (2026-12-17), tagged at 6a6d163.
 Above one thread it writes a parallel archive as the original does: each worker writes its records as it produces
