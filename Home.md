@@ -23,16 +23,22 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-12-17, v0.18.7-pre, commit 6a6d163)
+## Where it stands (2026-12-18, v0.18.8-pre, commit 3fe937f)
 
-The latest release is **v0.18.7-pre** (2026-12-17), tagged at 6a6d163 (a pre-release, like the ones before it).
+The latest release is **v0.18.8-pre** (2026-12-18), tagged at 3fe937f (a pre-release, like the ones before it).
+It fixes an encoder bug in the chess/PGN text transform that made `a` refuse some bracketed text ("Self-check
+failed") with `-cd`, `-cD`, `-co`, `-cO` and `-cc` (found on a Mathematica notebook; new test
+`tests/encode/chess_tag_cache.sh`, 30/30 against the original), and `t`/`x` of parallel archives of several files
+now stream to disk: `t -t8` of six files, `-cd` 1.71 GiB -> 389 MiB (original 374 MiB), `-co` 594 -> 253 MiB.
+Still open: `-cf`/`-cF` of several files (2.60 GiB, original 548 MiB); tight `ulimit -v` aborts.
+
+**v0.18.7-pre** (2026-12-17), tagged at 6a6d163.
 Above one thread it writes a parallel archive as the original does: each worker writes its records as it produces
 them (quirk 14), so the stream records interleave and two runs can differ in their order; `-t1` is unchanged and
 byte-identical. `a`'s check and `l` no longer assemble the whole decoded file, and the `-cf`/`-cF` parallel reader
 reads its chunks in place. On a 4.6 GB DVD image at the default thread count, 64-bit `a` went from 4.5-8.0 GiB to
 576 MiB-1.21 GiB, and the 32-bit builds now compress, check, list and read it with `-cf`, `-cF`, `-cd`, `-cD` and
-`-co` (before: out of memory and a partial archive left). Still open: archives of several files in a parallel
-container are decoded per stream in memory.
+`-co` (before: out of memory and a partial archive left).
 
 **v0.18.6-pre** (2026-12-11), tagged at a185ecd. It
 writes the same archives as v0.18.5-pre and fixes reading archives over 4 GiB: on the 32-bit builds, `-cf`/`-cF`
