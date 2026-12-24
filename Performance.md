@@ -116,7 +116,7 @@ did not have: its archive differed from the first chunk and its memory line read
 the original's `[167 MB]`. Fixed in v0.17.1-pre: byte-identical, with the same memory line, at
 132 087 807 and 132 087 808 bytes and at 128, 192, 256 and 328 MB (`tests/encode/large_window.sh`
 covers the threshold). The `-co` and `-cO` differences have not been traced on this fixture; on the 16 MB one below
-they are the last block (quirk 72).
+they were the last block (quirk 72, reproduced since v0.18.2-pre).
 
 ## 16 MB mixed fixture, compress and decompress (2026-09-22)
 
@@ -136,10 +136,10 @@ they are the last block (quirk 72).
 
 `-cn` takes 0.02 to 0.05 s in either program and either direction: that row measures process start-up, not the store, and its ratios are
 shown in brackets for that reason. Every extraction matched the source. The `-co` and `-cO` archives
-differ from the original's in their last block only. The cause is `param14` under quirk 72: the original
+differed from the original's in their last block only (byte-identical at `-t1` since v0.18.2-pre). The cause was `param14` under quirk 72: the original
 carves `param14`'s hash tables out of the tail of the block buffer and starts each pass on the previous
 pass's leftovers. 8495a53 changed `param14` on this very fixture (its tables no longer start zeroed);
-the last block still differs after it (2026-09-22). Both archives extract correctly.
+the last block still differed after it (2026-09-22). Both archives extract correctly.
 
 ## 3 MB text file, compress and decompress (2026-09-22)
 

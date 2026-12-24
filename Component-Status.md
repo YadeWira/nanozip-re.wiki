@@ -63,8 +63,8 @@ No test had written an archive in which a file spans more than one block and ano
 the oracle's multi-file inputs are small. That shape is where `-co`/`-cO`/`-cc` went wrong (v0.15.2-pre
 to v0.16.0-pre; see Containers below).
 `tests/encode/multifile_sizes.sh` (e7c8973) writes five multi-file shapes of real size, from generated
-data, with all eight codecs: our `-t1` archive against the original's byte for byte, the original
-reading ours, and the original reading ours written at the default thread count. 40/40 on 2026-09-23;
+data, with all twelve codecs: our `-t1` archive against the original's byte for byte, the original
+reading ours, and the original reading ours written at the default thread count. 60/60 on 2026-12-23;
 4/40 were unreadable on v0.16.0-pre, the 18-file `-co` tree among them.
 
 On real files (– means not measured in that run):
@@ -242,12 +242,12 @@ Every archive in this list reads back to the source bytes, in the original and i
 | input | methods | cause | measured |
 |---|---|---|---|
 | `i19_lighthouse_rgb48.ppm` | `-co`, `-cO` | quirk 72. The block boundaries match (623 569 / 648 348 / 772 404 / 315 084 bytes); param14's output is 114 bytes longer, first differing at record 26 of about 2930 | 2026-09-21 |
-| `150_menu.tbk_` (513 KB), `-m4m` | `-co`, `-cO` | quirk 72. The scratch arena's state before the first match-finder call differs: 257 574 non-zero words in the original, 50 950 here. `-co`: 104 781 bytes in the original, 104 746 here; identical from `-m32m` up | 2026-09-17 |
-| 16 MB fixture of 60 real files | `-co`, `-cO` | quirk 72, last block only: same boundaries, same BWT; param14's output differs. Before 8495a53, param14 wrote 36 740 + 765 bytes in the original and 36 738 + 764 here; the post-fix sizes were not recorded | 2026-09-22 |
-| `i36_fax2d.tif` | `-cO` | match-finder candidate list. At ring position 31 817 the original's finder returns 5 candidates and ours 12: the same five plus seven whose sources point into the BWT block between two LZ blocks. Which feed puts them in our index is open | 2026-09-22 |
-| `081_AWSOFTWA.PLA_`, 294-file corpus | `-co`, `-cO` | param1's front probes read zeros here and the previous block's bytes in the original (quirk 75) | 2026-09-13 |
 
-The 2026-09-22 mixed-corpus run does not name the files behind its misses. The `-co` and `-cO` archives
+The other cases this table listed are byte-identical now: `081_AWSOFTWA.PLA_` since v0.17.12-pre (quirk 75);
+`150_menu.tbk_` at `-m4m`, the 16 MB fixture of 60 real files and `i36_fax2d.tif` under `-cO` (quirk 72), with the
+memory pool reproduced since v0.18.2-pre (measured again on 2026-12-23).
+
+The mixed corpus is 126/126 with `-co`, `-cO` and `-cc` (2026-12-23). The `-co` and `-cO` archives
 of the 128 MB speed fixture (`perfenc/mixto128.bin`, 579 real corpus files, `-t1`, v0.17.0-pre,
 2026-09-23) differ from the original's too; the cause has not been traced, and that run extracted only
 the original's archives, so whether ours read back was not checked.
@@ -256,7 +256,8 @@ the original's archives, so whether ours read back was not checked.
 pass starts on what the previous pass left there. Reproducing that means reproducing the encoder's whole
 allocation choreography, and partial emulation does not converge: injecting either side's arena into
 the other gives 105 446 bytes on `150_menu.tbk_`, against the original's 104 781. The opt-in lend
-(`NZOPT_P14_ARENA=1`) cost two corpus files, 292 -> 290, on 2026-09-15. It is left unreproduced on purpose.
+(`NZOPT_P14_ARENA=1`) cost two corpus files, 292 -> 290, on 2026-09-15. What did converge is the whole pool: since v0.18.2-pre the
+port keeps an image of the memory the original never clears between blocks, and the paragraph above is history.
 
 Inside it, one defect was ours (8495a53, 2026-09-22): param14's private tables started zeroed, which
 made every empty bucket an endless chain of phantom candidates at position 0. Their head table now
@@ -384,7 +385,7 @@ since v0.17.1-pre (0166073) it writes the new archive beside the old one and ren
 complete, so a decline leaves the old archive as it was. The BWT bucket coder's rank walk is not reproduced,
 deliberately (quirk 70): the original's encoder and decoder walk to different ranks, and reproducing the encoder's walk faithfully
 produces streams the original's own decoder cannot read, so this port codes the rank the decoder will
-pick. And the scratch-memory reuse of quirk 72 is not reproduced (above).
+pick. The scratch-memory reuse of quirk 72 is reproduced since v0.18.2-pre (above).
 
 Also not reproduced, as the catalogue records: the original's crashes on damaged input (27) and its
 silent success when a truncation lands on a whole codec unit (50); on the encode side, param1's front

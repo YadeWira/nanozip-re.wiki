@@ -386,7 +386,8 @@ A port that gives each pass a fresh zeroed buffer of its own is not neutral abou
   Injecting either side's arena into the other gives 105 446, exactly as bad as zeroing it; lending the
   parser's tree to param14 (`NZOPT_P14_ARENA=1`) cost two corpus files on 2026-09-15. The two live states are
   structurally incompatible, and reproducing them means reproducing the encoder's whole allocation
-  choreography. Left unreproduced on purpose; `NZOPT_ARENA_DUMP=<prefix>` and `NZOPT_ARENA_LOAD=<file>`
+  choreography. (History: v0.18.2-pre did that with an image of the whole pool, and the file is byte-identical
+  since.) `NZOPT_ARENA_DUMP=<prefix>` and `NZOPT_ARENA_LOAD=<file>`
   stay in the tree for the next attempt (repro and scripts in `/mnt/IA_LAB/agentes/NZ-RE/q72/`).
 * **Some of it must not be reproduced.** The BWT bucket coder's encoder and decoder walk to different ranks
   (quirk 70); a faithful port of the encoder's walk writes streams the original's own decoder cannot read.

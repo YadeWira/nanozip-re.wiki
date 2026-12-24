@@ -127,6 +127,7 @@ The input set has grown since, and the suite is re-run before releases:
 | v0.9.9-pre | 1670 | 0 sanitizer findings, 0 timeouts, 0 crashes; 38 are the reproduced `Internal error` exit |
 | v0.12.1-pre | 2216 corrupt and non-archive inputs | clean; its one finding is the lzpf output size below |
 | 2026-09-23, v0.17.0-pre and v0.17.1-pre | 2242 corrupt and non-archive inputs | 0 sanitizer findings, 0 timeouts, 0 signals; 31 are the reproduced `Internal error` exit |
+| 2026-12-21 to 2026-12-23, v1.0.0-rc1 | about 13 000 damaged archives, x64 and x86, each run in a sandbox; 304 more under ThreadSanitizer; forged tables and windows with the peak memory measured | no invalid memory access, no data race; two signed overflows and three sizes taken at their word, fixed; the final round, 1725 cases, clean |
 
 ThreadSanitizer over parallel containers of every codec (v0.9.9-pre): 18 runs, 0 warnings.
 

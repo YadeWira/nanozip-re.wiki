@@ -23,9 +23,22 @@ build and license. This wiki holds the detail:
 - **[Changelog](Changelog)** — day-by-day history of every codec's path from "bridges to the original binary" to
   "byte-exact native", including every bug found and fixed.
 
-## Where it stands (2026-12-18, v0.18.9-pre, commit fd2c74e)
+## Where it stands (2026-12-23, v1.0.0-rc1)
 
-The latest release is **v0.18.9-pre** (2026-12-18), tagged at fd2c74e (a pre-release, like the ones before it).
+The latest release is **v1.0.0-rc1** (2026-12-23), the release candidate for 1.0.0 (published as a pre-release).
+It bounds what a damaged or forged archive can make the reader allocate, and follows the original on switch values at
+and past their limits (`tests/parity/option_matrix.py` 193/193; v0.18.9-pre 78 of the 149 without the `p`/`P` variants): `-pN` is capped at 16, and
+archives of only empty files under `-co`/`-cO`/`-cc` close with the original's empty record. With ordinary switch values other
+archives are unchanged.
+`-cdp`, `-cdP`, `-cDp` and `-cDP` are written too, since this release: all twelve compressor settings compress, and at
+`-t1` these four write the original's bytes on every file compared (616/616 mixed files, 356/356 images and others).
+A fuzz campaign of about 13 000 damaged inputs over the 64- and 32-bit builds (ASan + UBSan, and ThreadSanitizer on
+304 of them) found no invalid memory access and no data race, but two signed overflows and three sizes taken at
+their word: a forged file table made `-cf`/`-cF` use 22 GB (now 71 MiB), a `-cc` filter grew without limit
+(5.2 GB, now 135 MiB), and a false `-cf`/`-cF` window was filled whole (up to 32 GB).
+Until 1.0.0, planned for 2026-12-31, only fixes go in.
+
+**v0.18.9-pre** (2026-12-18), tagged at fd2c74e.
 Three memory fixes, archives unchanged: `t`/`x` of `-cf`/`-cF` parallel archives of several files hand their
 output over one 1 MiB record at a time (`t -t8` of six files 2.57 GiB -> 545 MiB, original 550 MiB); tight
 `ulimit -v` limits end in `Out of memory!` instead of an abort, a crash or a false `Archive corrupted`; and
@@ -121,8 +134,8 @@ archive of only empty files opens. Before it: v0.17.9-pre (6344732, 2026-10-13),
 Then v0.17.8-pre (ab06c55, 2026-10-09), faster compression and decompression of the other methods,
 and the same day v0.17.7-pre (20d7365), the overwrite question under `-pN` and the names `a` stores. Then v0.17.6-pre
 (2042462, 2026-10-01), v0.17.5-pre (b43a85e, 2026-09-25), v0.17.4-pre (5e02d8f, 2026-09-24), and v0.17.3-pre (177b47a),
-v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) on 2026-09-23. Every release so far is a
-pre-release, and stays one until the encoder is complete.
+v0.17.2-pre (1cf95a1), v0.17.1-pre (0728ff3) and v0.17.0-pre (5be60d5) on 2026-09-23. Every release before
+1.0.0 is a pre-release.
 
 - **Decode.** All eight methods (`-cn -cf -cF -cd -cD -co -cO -cc`) decode natively with `l`, `t` and `x`.
   `tests/native_only_v2.sh` 96/96 byte-exact; `tests/multifile_v2.sh` 144 trees and 72 listings byte-exact;
@@ -150,15 +163,15 @@ pre-release, and stays one until the encoder is complete.
   about 2048 on Windows, wrote the first ones and printed `Cannot write` for the rest, and `-forceout` or
   `-sp` could truncate a real file to 0 bytes. On the 48-variant damaged-archive suite the files written
   match the original's in 47/48 (2026-09-23, on the fixtures the harness builds).
-- **Encode.** `a` writes all eight methods: `-cn`, `-cf/-cF` and `-cd` since v0.10.0-pre, `-cD` since
-  v0.11.0-pre, `-co` since v0.12.0-pre, `-cO` and `-cc` since v0.15.0-pre. `s` and `w32c` work since
-  2026-09-13. The encode oracle (`tests/encode/oracle.sh`) writes 135/135 archives byte-identical to the
+- **Encode.** `a` writes all twelve methods: `-cn`, `-cf/-cF` and `-cd` since v0.10.0-pre, `-cD` since
+  v0.11.0-pre, `-co` since v0.12.0-pre, `-cO` and `-cc` since v0.15.0-pre, `-cdp`, `-cdP`, `-cDp` and `-cDP` since v1.0.0-rc1. `s` and `w32c` work since
+  2026-09-13. The encode oracle (`tests/encode/oracle.sh`) writes 179/179 archives byte-identical to the
   original's own `a` with the same switches, both sides under `-t1`, and each binary reads the other's
-  135/135 (2026-09-23).
+  179/179 (2026-12-23).
 - **Multi-file `-co`/`-cO`/`-cc` archives from v0.15.2-pre to v0.16.0-pre.** Those three releases could
   write an archive that neither binary reads when a file spans more than one block and another file
   follows (two 3 MB files are enough). Fixed in v0.17.0-pre; `nz-re t archive.nz` tells whether an archive
-  is affected. `tests/encode/multifile_sizes.sh` now writes five such shapes with all eight codecs, 40/40
+  is affected. `tests/encode/multifile_sizes.sh` now writes five such shapes with all twelve codecs, 60/60
   byte-identical to the original and read back by it. Single-file archives and the other five methods were
   not affected by that defect.
 - **`-co`/`-cO`/`-cc` parallel containers written by v0.15.0-pre (`-cc`) or v0.15.1-pre (`-co`/`-cO`) to
@@ -169,12 +182,12 @@ pre-release, and stays one until the encoder is complete.
   reads the archive, single-file archives included (the original on Windows hangs on it, quirk 77). Fixed in v0.17.1-pre (10d902c);
   `nz-re t archive.nz` tells, and the fixed build cannot read them either. Without an explicit `-pN`,
   `-t1` and inputs under 8 MB were not affected; `-cn`/`-cf`/`-cF`/`-cd`/`-cD` never were.
-  `tests/encode/parallel_readback.sh` 16/16 (v0.17.0-pre: 6/16).
-- **Encode on real files** (2026-09-23), byte-identical to the original under `-t1`: 45 BMP/TGA/TIFF/PNM
-  images, `-co` 44/45, `-cO` 43/45, `-cc` 45/45, `-cd` 45/45, `-cf` 45/45; 127 mixed real files, `-co`
-  126/127, `-cO` 126/127, `-cc` 126/127. The original extracts every archive written for those two
-  corpora back to the source bytes. The one exception is a file whose name contains `[1]`: the original
-  cannot extract it from its own archive either, because it reads the brackets as a glob character class.
+  `tests/encode/parallel_readback.sh` 20/20 (v0.17.0-pre: 6 of the 16 cases it had).
+- **Encode on real files** (2026-12-23), byte-identical to the original under `-t1`: 45 BMP/TGA/TIFF/PNM
+  images, 45/45 with `-cn`, `-cf`, `-cF`, `-cd`, `-cD` and `-cc`, 44/45 with `-co` and `-cO`
+  (`i19_lighthouse_rgb48.ppm` is the one left); 127 mixed real files, 126/126 with `-co`, `-cO` and `-cc`. The 127th
+  has `[1]` in its name, which the original reads as a glob character class and does not find. The original extracts
+  every one of those archives back to the source bytes.
 - **The self-check.** (Since v0.18.0, `-co`/`-cO`/`-cc` with more than one thread make this decode WHILE they
   compress, one decoder thread per stream, and then read back only the container.) Since v0.17.4-pre `a` and `w32c` also decode the WHOLE archive they have just
   written, in-process, before keeping it (an archive being replaced is written beside it and renamed
@@ -191,13 +204,14 @@ pre-release, and stays one until the encoder is complete.
   crashing (quirk 28), and the overwrite question takes the end of input as No instead of asking forever
   (quirk 3). Some others are still not reproduced, each with its reason in the quirks catalogue (for
   example 26, 27, 77 and 78).
-- **Not done.** The original's own output above one thread cannot be reproduced
+- **Not done.** Above one thread, the original's own
+  output that changes from run to run cannot be reproduced
   ([quirk 58](https://github.com/YadeWira/nanozip-re/blob/main/docs/ORIGINAL_QUIRKS.md)); this port
-  writes, for a given number of worker streams, the `-t1 -pN` archive at every thread count (without
-  `-pN`, `-t` still sets that number from 8 MB, as in the original), and since v0.17.5-pre it compresses
-  the streams at the same time. Three of the traced `-co`/`-cO` differences come from quirk 72, how the original's compressor reuses
-  scratch memory between passes; `i36_fax2d.tif` under `-cO` and `081_AWSOFTWA.PLA_` (quirk 75) have other
-  causes, and the rest are not traced. The ones checked read back correctly. Since v0.17.3-pre `-co`
+  writes, for a given number of worker streams, the `-t1 -pN` archive at every thread count, except with
+  `-co`, `-cO`, `-cc` and the `p`/`P` variants, whose engines follow `-t` as the original's do (without `-pN`, `-t` still sets that number from 8 MB, as in the original), and since v0.17.5-pre it compresses
+  the streams at the same time. Most of the `-co`/`-cO` differences came from quirk 72, how the
+  original's compressor reuses scratch memory between passes, reproduced since v0.18.2-pre; of the files measured on
+  2026-12-23 only `i19_lighthouse_rgb48.ppm` still differs, and it reads back correctly. Since v0.17.3-pre `-co`
   writes the stored LZ block form, the raw block the original falls back to when its LZ engine cannot
   shrink one; before, `-co` declined the inputs that need it (a 12 MB folder of 21 corpus files, an 8 MB
   slice of real data, `PowerPacker.pp`, which is now byte-identical). A decline writes nothing, and since

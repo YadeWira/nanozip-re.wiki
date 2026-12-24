@@ -42,6 +42,8 @@ nz-re
 ├── nz_lzhd_encoder.cpp         — encoder: -cd LZ object, window, match finder, chunk encoder and writer [new]
 ├── nz_lzhds_encoder.cpp        — encoder: -cD match finder (four rep offsets, rolling hash, adaptive
 │                                 hash chains) and literal coder                                        [new]
+├── nz_lzhd_parallel.cpp        — encoder: -cdp/-cdP/-cDp/-cDP, partitioned match finders, the lazy and
+│                                 priced parsers, and the threads that run them                       [new]
 ├── nz_lzhd_text.cpp            — encoder: the -cd text detectors and transforms (CRLF, dictionary,
 │                                 chess, line-RLE); the -co family calls the same transforms and
 │                                 shares two of the detectors                                          [new]
@@ -238,7 +240,7 @@ multi-file writer's. Results verified 2026-09-23.
 
 | script | what it compares | result | before the fix |
 |---|---|---|---|
-| `tests/encode/multifile_sizes.sh` | five multi-file shapes of real size (two 3 MB files, a large file then small ones, small-large-small, five files around 1 MB, an 18-file tree) x all eight codecs: our `-t1` archive byte for byte against the original's, the original reading ours, and the original reading ours written at the default thread count | 40/40 | 4/40 unreadable (v0.16.0-pre) |
+| `tests/encode/multifile_sizes.sh` | five multi-file shapes of real size (two 3 MB files, a large file then small ones, small-large-small, five files around 1 MB, an 18-file tree) x all twelve codecs: our `-t1` archive byte for byte against the original's, the original reading ours, and the original reading ours written at the default thread count | 60/60 (2026-12-23) | 4/40 unreadable (v0.16.0-pre) |
 | `tests/parity/sink_files.sh` | 28 cases over `-cf`/`-co`/`-cc`/`-cd`, single and `-p4`: 2000 files under `ulimit -n 256`, `-forceout` (single containers only), `-sp` collisions, a damaged empty-entry checksum in `x` and `t`, two outputs on `/dev/full`; the files written (name, size, mode, mtime, content) and the checksum, disk and `Cannot write` lines | 28/28 | 6/28 |
 | `tests/parity/multiblock_attrs.sh` | 7 multi-block shapes (the omitted permission record first, in the middle, last, twice, everywhere; mixed small and large files) x `-cn`/`-cf`/`-cd`/`-co`/`-cc` x plain/`-np`/`-nt`: the files written and the listing | 105/105 | 69/105 |
 | `tests/parity/filter_checksum.sh` | a three-file `-cf` archive with the middle entry's stored checksum damaged: `x` and `t` under four filters | 8/8 | 4/8 |

@@ -8,9 +8,9 @@ port, where the same facts sit next to the code that uses them.
 
 This page is a reference, not a tutorial: it says what the bytes are, not how to compress well.
 
-## Status (2026-09-24)
+## Status (2026-12-23)
 
-`a` writes all eight compressors. `RunAdd` (`sfx_archive.cpp`) sends each one to `RunAddStoreContainer`
+`a` writes all twelve compressor settings. `RunAdd` (`sfx_archive.cpp`) sends each one to `RunAddStoreContainer`
 with its `p0`. "Byte-identical" below means the archive equals the one the original's own `a` writes from
 the same files with the same switches, both sides under `-t1`.
 
@@ -20,29 +20,30 @@ the same files with the same switches, both sides under `-t1`.
 | `-cf` / `-cF` | v0.10.0-pre | 45/45 images each (v0.16.0-pre); `-cf` 45/45 again on 2026-09-22 | none known |
 | `-cd` | v0.10.0-pre | 45/45 images (2026-09-22) | one of 45 four-file groups differed at v0.15.1-pre (not re-measured since); the text pipeline differed on two text-transform oracle inputs on 2026-09-09 (8582 bytes against 8579, 174 against 171; c2e10e9), not re-checked since |
 | `-cD` | v0.11.0-pre | 45/45 images (v0.16.0-pre) | one of 45 four-file groups differed at v0.15.1-pre (not re-measured since) |
-| `-co` | v0.12.0-pre; at the default budget since v0.14.0-pre | 44/45 images (2026-09-22) and 126/127 mixed files (2026-09-23; 125 on 2026-09-22, when `PowerPacker.pp` needed the stored LZ form); 292/294 corpus files at `-m4m` (2026-09-15) | `i19_lighthouse_rgb48.ppm` and `150_menu.tbk_` (quirk 72), `081_AWSOFTWA.PLA_` (quirk 75); one of the 127 mixed files, not named |
-| `-cO` | v0.15.0-pre | 43/45 images and 126/127 mixed files (2026-09-22); 292/294 at `-m4m` (2026-09-15) | `i19_lighthouse_rgb48.ppm` and `150_menu.tbk_` (quirk 72), `081_AWSOFTWA.PLA_` (quirk 75), `i36_fax2d.tif`; one of the 127 mixed files, not named by the 2026-09-22 run |
-| `-cc` | v0.15.0-pre | 45/45 images and 126/127 mixed files (2026-09-22); 294/294 at `-m4m` (2026-09-15) | one of the 127 mixed files, not named by the 2026-09-22 run |
+| `-cdp` / `-cdP` / `-cDp` / `-cDP` | v1.0.0-rc1 | 154/154 mixed files and 89/89 images and others each (2026-12-23) | none known at `-t1`; above it the original's own race (quirk 86) |
+| `-co` | v0.12.0-pre; at the default budget since v0.14.0-pre | 44/45 images and 126/126 mixed files (2026-12-23); 294/294 corpus files at `-m4m` (since v0.18.2-pre) | `i19_lighthouse_rgb48.ppm` |
+| `-cO` | v0.15.0-pre | 44/45 images and 126/126 mixed files (2026-12-23); 294/294 at `-m4m` (since v0.18.2-pre) | `i19_lighthouse_rgb48.ppm` |
+| `-cc` | v0.15.0-pre | 45/45 images and 126/126 mixed files (2026-12-23); 294/294 at `-m4m` | none known at `-t1` |
 
 The images are 45 BMP/TGA/TIFF/PNM files and the mixed set 127 real files of assorted formats, one BMP
-among them. The 294-file corpus was last measured at v0.15.2-pre.
+among them; the 127th has `[1]` in its name, which the original does not find.
 
 For `-co`/`-cO`/`-cc` the column above is not the whole known set. Inputs of 1.5 to 4 MB (six files × 3
 codecs): 10 of 18 identical at v0.15.2-pre. Groups of four corpus files: 45/44/45 of 45 (`-co`/`-cO`/`-cc`)
 at v0.15.2-pre. Neither has been re-measured since the finder-tree fix (e250b2c).
 
-* **The encode oracle** (`tests/encode/oracle.sh`): 135 of 135 archives byte-identical, and 135 of 135
-  cross-decoded both ways -- the original reads ours, we read the original's (verified 2026-09-23).
-* **Several files of real size** (`tests/encode/multifile_sizes.sh`, 2026-09-23): five shapes (two 3 MB
+* **The encode oracle** (`tests/encode/oracle.sh`): 179 of 179 archives byte-identical, and 179 of 179
+  cross-decoded both ways -- the original reads ours, we read the original's (verified 2026-12-23).
+* **Several files of real size** (`tests/encode/multifile_sizes.sh`, 2026-12-23): five shapes (two 3 MB
   files, a large file then small ones, small-large-small, five files around 1 MB, an 18-file tree) with all
-  eight codecs, 40/40: the `-t1` archive byte-identical to the original's and read by it, and the archive
+  twelve codecs, 60/60: the `-t1` archive byte-identical to the original's and read by it, and the archive
   written at the default thread count read by it too. On v0.16.0-pre 4/40 were unreadable. The
   `-co`/`-cO`/`-cc` archives of such inputs written by v0.15.2-pre, v0.15.3-pre and v0.16.0-pre can be
   unreadable by either binary (`Archive corrupted. Unexpected end of file.`); see
   [the metadata flush](#writing-the-optimum-family--co-co-and-the-cm--cc-2026-09-06-to-2026-09-23).
-* **Parallel containers** (`tests/encode/parallel_readback.sh`, 16/16 at v0.17.1-pre against 6/16 at
+* **Parallel containers** (`tests/encode/parallel_readback.sh`, 20/20 at v1.0.0-rc1; 6 of its 16 cases at
   v0.17.0-pre): `a -t4` of 20 MB is read and extracted by the original with the original's compressor
-  count, for all eight codecs, and `a -t1 -p3` and `-p16` are byte-identical to the original's for `-co`,
+  count, for all twelve codecs, and `a -t1 -p3` and `-p16` are byte-identical to the original's for `-co`,
   `-cO` and `-cc`. The parallel `-co`/`-cO`/`-cc` archives that `a` wrote from an input of 8 MB or more
   with more than one thread, or with any explicit `-pN` above 1 at any size and any `-t` (`-cc` from
   v0.15.0-pre, `-co`/`-cO` from v0.15.1-pre, to v0.17.0-pre), can be unreadable by either binary: their
@@ -62,25 +63,19 @@ at v0.15.2-pre. Neither has been re-measured since the finder-tree fix (e250b2c)
 
 Not reproduced, and why:
 
-* **More than one thread.** Above `-t1` the original's own archives are not reproducible run to run (quirk 58).
+* **More than one thread.** Above `-t1` the original's own archives of several files, or of large inputs under
+  `-co`, can change from run to run (quirk 58); for a single small input they are stable and, since v0.18.0, followed
+  (quirk 82).
   Below 8 MB of input, and without `-pN`, the port writes one stream the `-t1` way at every thread count.
   From 8 MB with more than one thread it splits into worker streams by the original's rule (since
   v0.17.1-pre, 10d902c; before, it split every compressing codec and never the store), groups the files
   of each stream the `-t1` way. Up to v0.17.4-pre it compressed the streams one after another; since
   v0.17.5-pre it compresses them at the same time, and the bytes are those of `-t1 -pN`.
 * **Quirk 72.** The original carves param14's hash tables out of the block buffer's tail and starts each pass
-  on what the previous pass left there. Reproducing it means reproducing the encoder's whole allocation
-  choreography; a partial emulation made the corpus worse. It is behind `i19_lighthouse_rgb48.ppm` (`-co`,
-  `-cO`), `150_menu.tbk_` at `-m4m` (identical from `-m32m` up), and the last `-co`/`-cO` block of a 16 MB
-  mixed fixture. See [Reverse engineering notes](Reverse-Engineering-Notes#uninitialised-memory-clean-room-is-not-neutral).
-* **Quirk 75, front side.** param1 probes `data[-1]` and `data[-2]` at a block's start. The original sees the
-  previous contents of one of two buffers it alternates between; the port pads with zeros. Injecting the
-  original's 256 bytes there makes `081_AWSOFTWA.PLA_` byte-identical under `-co`, so that padding is its
-  whole cause there.
-* **`i36_fax2d.tif` under `-cO`**: at one position the port's match finder returns seven candidates the
-  original's does not (lengths 17 to 41, sources inside the BWT block between two LZ blocks), so the port
-  emits one 41-byte match where the original emits 4 + 37 bytes. Which of the port's feeds indexes those
-  positions is still open.
+  on what the previous pass left there. Since v0.18.2-pre the port keeps an image of that memory pool, which made
+  `150_menu.tbk_` at `-m4m`, `i36_fax2d.tif` under `-cO` and the 16 MB mixed fixture byte-identical.
+  `i19_lighthouse_rgb48.ppm` (`-co`, `-cO`) still differs. See
+  [Reverse engineering notes](Reverse-Engineering-Notes#uninitialised-memory-clean-room-is-not-neutral).
 * **Quirk 70** is deliberately not reproduced: the original's BWT bucket-coder ENCODER walks to a different
   rank than its DECODER does, and a faithful copy of the encoder writes streams the original cannot read.
 
@@ -273,7 +268,7 @@ inside (`tests/sfx_exe.sh`). `s` runs the whole encoder into a counting sink and
 
 ## What this port writes today
 
-What the sections of this page describe, except where [Status](#status-2026-09-24) says otherwise.
+What the sections of this page describe, except where [Status](#status-2026-12-23) says otherwise.
 `RunAdd` (`sfx_archive.cpp`) sends every compressor to `RunAddStoreContainer` with its `p0`. The decode phase's writer this section used to describe -- `RunAddNativeLegacyStream`,
 stored payloads only, no type-2/4/10/15 records -- is no longer reached, and the separate `NZR1`
 container, which the original could not read, is gone (no reference to it is left in `src/` or `include/`
@@ -523,10 +518,28 @@ window = bytefloat(input_bound ? w : avail - sa - sb);  block = always 1 MB
 In a parallel container all three rules see the budget and the input divided by the worker count (see
 [Parallel containers](#parallel-containers)).
 
+## Writing -cdp, -cdP, -cDp and -cDP (2026-12-23)
+
+`src/nz_lzhd_parallel.cpp` -- modes 1 (`p`) and 2 (`P`) of the -cd/-cD objects. The stream is an ordinary
+`-cd`/`-cD` one (codec byte 3 or 4) and nothing in it records the variant; only how matches are found and
+chosen changes.
+
+* **Partitions.** P = the largest power of two not above `-t`, at most 16. Each partition has its own
+  tables, sized for window/P. A position belongs to partition `hash & (P-1)` and is looked up at
+  `(hash + (v & (P-1))) & mask`, with `hash = (v >> 19) ^ (v * 0x923249)` for `-cd` and `(v >> 19) ^ v` for
+  `-cD`. In `-cD` the last partition also owns the 256-byte rolling hash. So the bytes depend on `-t`.
+* **Two rounds.** The finders run over the chunk up to a limit and then over the rest: `n*4/5 & ~3` for `p`,
+  `(n >> 2) * 3` for `P` (`-cd` does so only above 0x7ff and 0x3ff bytes). The replacement counter (`-cd`) or
+  the chain budget (`-cD`) starts again in each round.
+* **`p`** is a lazy parser that also looks at the next two positions' matches. In the original it can read the
+  second round's first positions before they are written: a race of its own (quirk 86).
+* **`P`** is a priced shortest path, over `min(T-1, (len + 0x200) >> 10) + 1` segments for T threads.
+* **One worker.** From 8 MB these variants keep a single compressor, unless the input is mostly media files.
+
 ## Writing lzhds (-cD): what differs from -cd (milestone 4c, 2026-09-05)
 
-`src/nz_lzhds_encoder.cpp` -- the "big object" FUN_08061760, mode 0 (its modes 1 and 2 are the
-optimum LZ codecs). Container, pieces, chunk kinds, filters, text pipeline, image path and the token
+`src/nz_lzhds_encoder.cpp` -- the "big object" FUN_08061760, mode 0 (modes 1 and 2 are the `p` and `P`
+variants, below). Container, pieces, chunk kinds, filters, text pipeline, image path and the token
 columns are exactly -cd's; the differences:
 
 * **Match finder** (FUN_08061d00). Four rep offsets tried first (a 16-bit compare, then the word-wise
@@ -645,7 +658,7 @@ checksum written twice, and neither binary could read the archive. `a -co -t1` o
 enough; `-cO` and `-cc` too, at every thread count; archives written by v0.15.2-pre, v0.15.3-pre and
 v0.16.0-pre are affected. A single file and small multi-file inputs were not affected by this defect. A
 single file could still be written unreadable as a parallel container (`-cc` from v0.15.0-pre,
-`-co`/`-cO` from v0.15.1-pre, to v0.17.0-pre); see [Status](#status-2026-09-24).
+`-co`/`-cO` from v0.15.1-pre, to v0.17.0-pre); see [Status](#status-2026-12-23).
 
 **The segmenter** (`FUN_0808c740`): an order-1 model over an 8-bit rolling context (`ctx = ctx * 32 +
 byte`) walks the split positions from the end down, one byte moved per step, and takes the argmin of
